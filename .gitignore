@@ -1,0 +1,52 @@
+# Credenciais locais: nunca versionar.
+.env
+.env.*
+!.env.example
+
+# Backups de rodada. Sao o historico deste projeto (nao ha git aqui), mas nao
+# sao fonte: versionar um .bak ao lado do original faz a proxima busca achar
+# dois arquivos com a mesma regra e nenhuma indicacao de qual vale.
+*.bak
+*.bak-*
+
+# Log do servidor local.
+_srv.log
+*.log
+
+# Artefatos das sondas de medicao (ver sondas/README.md): capturas e saidas.
+sondas/*.png
+sondas/*.json
+
+# ===========================================================================
+# O QUE E REGENERAVEL NAO PRECISA SER GUARDADO
+# ===========================================================================
+# MEDIDO em 20/10/2026:
+#
+#     node_modules        450 MB    7.481 arquivos
+#     dist-windows-v4     608 MB
+#     dist-windows-v4.1   608 MB
+#     dist-windows-v5     608 MB
+#     dist-windows-v5.1   545 MB
+#                        ---------
+#                        ~2.819 GB
+#
+# **Nenhum dos dois estava aqui.** Nao ha `.git` ainda — este arquivo e uma
+# defesa preparada, e uma defesa pela metade deixa os 2,8 GB entrarem no
+# primeiro commit.
+#
+# O QUE TORNA ISSO SEGURO: o `package-lock.json` existe e esta integro
+# (lockfileVersion 3, 285 pacotes). **Ele e o que transforma 450 MB em uma
+# linha de comando** — por isso NAO pode ser ignorado.
+node_modules/
+dist-*/
+dist-windows-*/
+
+# As pastas de saida do electron-builder tem nome com versao. O padrao acima
+# cobre `dist-windows-v4` a `dist-windows-v5.1` e qualquer versao futura.
+
+# Capturas em subpastas de sondas, cache Python e pasta de backups locais
+sondas/**/*.png
+sondas/prints/
+__pycache__/
+*.pyc
+backups/

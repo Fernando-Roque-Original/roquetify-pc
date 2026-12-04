@@ -1,0 +1,145 @@
+body.is-mini-player { min-width: 420px; overflow: hidden; background: #090909; }
+body.is-mini-player .desktop-shell, body.is-mini-player .queue-panel, body.is-mini-player .lyrics-panel, body.is-mini-player .toast { display: none !important; }
+/* ===========================================================================
+   O MINI PLAYER - uma tela, e nao um rodape esticado
+   ===========================================================================
+   MEDIDO antes, em 420x130 (sonda `medir-mini-player.py`):
+
+       .desktop-shell   420x1512  ->  0x0 ZERADO
+       main             420x1212  ->  0x0 ZERADO
+       .topbar           420x72   ->  0x0 ZERADO
+       #library-view    420x1212  ->  0x0 ZERADO
+       a view visivel:   library-view  ->  (nenhuma)
+
+   **Nao era "ficou estreito". Era tudo apagado.**
+
+   ---------------------------------------------------------------------------
+   A CAUSA, E ELA E UMA CONTA QUE NAO FECHA
+   ---------------------------------------------------------------------------
+   O `.player-dock` normal e um RODAPE de tres colunas, com MINIMOS:
+
+       minmax(280px, 1fr) minmax(390px, 1.3fr) minmax(250px, 1fr)
+       280 + 390 + 250 = 920px   + gaps e padding
+
+   **E o mini player fazia `inset: 0` nele** - esticando esse rodape para uma
+   janela de 420px.
+
+   > *Um rodape de 920px numa caixa de 420 nao encolhe: ele TRANSBORDA para a
+   > direita.* **Que e exatamente o print do operador** - a tela preta com o
+   > player espremido no canto.
+
+   E o `display: none` no `.desktop-shell` **esta certo**: *num mini player nao ha
+   app para mostrar.* **O que faltava era o mini player ter o que mostrar** - a
+   regra apagava o shell e nao desenhava nada no lugar.
+
+   ---------------------------------------------------------------------------
+   A CORRECAO: uma COLUNA, empilhada
+   ---------------------------------------------------------------------------
+   **O HTML ja tem as tres partes, e elas sao exatamente o que um mini player
+   precisa:**
+
+       .now-playing    capa · titulo · artista
+       .transport      anterior · play/pause · proximo · barra de tempo
+       .player-tools   so o #mini-player-toggle (a saida) - a regra ja faz isso
+
+   *E o `min-width: 420px` no `body` fica:* **o mini player tem um tamanho minimo,
+   e abaixo dele ele deve PARAR de encolher - e nao continuar e se destruir.** */
+
+/* ===========================================================================
+   O MINI PLAYER - a arte e a tela
+   ===========================================================================
+   MEDIDO no mini player do SPOTIFY, pelo CDP, com a porta que o operador abriu:
+
+       viewport 328x342                      <- QUASE QUADRADO (0,96:1)
+       a arte .. 208x212 de 320x248          <- 65% da largura
+       controles 32x32, e o PLAY com 56x48   <- uma fileira SOBRE a arte
+       o titulo 24px de altura, EMBAIXO
+       o fundo .. a propria arte, desfocada
+
+   **A ideia deles, em uma frase: a ARTE e a tela.**
+
+   ---------------------------------------------------------------------------
+   E O NOSSO, ANTES
+   ---------------------------------------------------------------------------
+       janela 480x276      -> 1,74:1, DEITADO
+       a capa 84x84        -> um selo ao lado do texto
+       os controles 44px   -> todos iguais, ABAIXO da capa
+       o fundo              -> um gradiente cinza
+
+   > *O conteudo e uma COLUNA, e a janela era deitada.*
+   > ***E por isso o desenho parecia errado mesmo depois de a janela encolher.***
+
+   ---------------------------------------------------------------------------
+   E AS RAZOES, E NAO O CSS DELES
+   ---------------------------------------------------------------------------
+   Nao copiei uma linha do Spotify. **Usei as razoes** - *porque a razao e o que
+   faz o desenho funcionar pequeno.*
+
+       a janela    ~344x360      (quase quadrada)
+       a arte      ~62% da largura
+       os controles 32px, com o play em 56px
+       o titulo    embaixo da arte, alinhado a esquerda
+       o fundo     a propria arte, desfocada e escurecida */
+
+body.is-mini-player .player-dock {
+  inset: 0;
+  min-height: 0;
+  display: grid;
+  /* **Uma coluna.** *E a janela e quase quadrada para ela caber.* */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  align-content: center;
+  justify-items: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: #000;
+  overflow: hidden;
+}
+
+/* --- a ARTE: ela e a tela --- */
+body.is-mini-player .now-playing {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+body.is-mini-player .now-playing img {
+  /* *a arte ocupa a janela quase toda, com uma margem pequena* */
+  width: calc(100% - 16px);
+  height: calc(100% - 16px);
+  margin: 8px;
+  border-radius: 8px;
+  object-fit: cover;
+  box-shadow: 0 12px 32px rgb(0 0 0 / .6);
+}
+
+/* **O FUNDO E A PROPRIA ARTE** - *desfocada e escurecida, atras de tudo.*
+   *E a mesma imagem, entao custa zero de rede.* */
+body.is-mini-player .now-playing::before {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  background-image: var(--mini-art, none);
+  background-size: cover;
+  background-position: center;
+  filter: blur(24px) brightness(.45) saturate(1.4);
+  z-index: -1;
+}
+
+/* o titulo e o artista viram LEGENDAS, sobre a arte, embaixo */
+body.is-mini-player .player-copy {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 8px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 26px 10px 8px;
+  /* *o degrade garante a leitura sobre qualquer capa* */
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / .78) 46%);
+  border-radius: 0 0 8px 8px;
+}

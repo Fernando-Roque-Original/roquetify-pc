@@ -1,0 +1,8 @@
+body.is-mini-player .now-playing { grid-template-columns: 68px minmax(0, 1fr) 32px; gap: 10px; }
+body.is-mini-player .now-playing img { width: 68px; height: 68px; }
+body.is-mini-player .transport { gap: 6px; }
+body.is-mini-player .transport-buttons { gap: 7px; }
+body.is-mini-player .timeline { grid-template-columns: 30px 1fr 30px; gap: 5px; }
+body.is-mini-player .player-tools { display: flex; }
+body.is-mini-player .player-tools > :not(#mini-player-toggle) { display: none; }
+body.is-mini-player #mini-player-toggle { color: white; }

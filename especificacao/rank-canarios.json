@@ -1,0 +1,349 @@
+{
+  "_leia": "Os 4 canarios de rank.mjs com ENTRADA LITERAL e SAIDA ESPERADA. A saida e o resultado REAL do codigo que a suite aprova -- e nao um esperado escrito a mao. O Kotlin le este JSON, roda o proprio `ordenarPorIdentidade`, e compara a ordem.",
+  "geradoDe": "test/relevancia.test.js",
+  "autoridadeDosTestes": "test/relevancia.test.js — este arquivo e uma traducao, nao a fonte",
+  "escopos": {
+    "soundcloud": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "audius": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "bandcamp": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "internet-archive": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "youtube-music": {
+      "audioScope": "partial",
+      "seekable": false,
+      "truncatedAt": 917504
+    },
+    "deezer": {
+      "audioScope": "preview",
+      "seekable": false,
+      "truncatedAt": 0
+    },
+    "itunes": {
+      "audioScope": "preview",
+      "seekable": false,
+      "truncatedAt": 0
+    },
+    "musicbrainz": {
+      "audioScope": "metadata",
+      "seekable": false,
+      "truncatedAt": 0
+    }
+  },
+  "canarios": [
+    {
+      "nome": "the weeknd blinding lights",
+      "titulo": "a gravacao oficial vence os covers",
+      "consulta": "the weeknd blinding lights",
+      "entrada": [
+        {
+          "name": "The Weeknd Blinding Lights - [COVER]",
+          "creator": "DJ-M",
+          "source": "audius"
+        },
+        {
+          "name": "The Weeknd - Blinding lights (Pivalk Remix)",
+          "creator": "Pivalk",
+          "source": "audius"
+        },
+        {
+          "name": "The Weeknd - Blinding Lights (DJ Luciano Vel)",
+          "creator": "Luciano Deejay",
+          "source": "audius"
+        },
+        {
+          "name": "the weeknd - blinding lights (soldat remix)",
+          "creator": "soldat",
+          "source": "audius"
+        },
+        {
+          "name": "Blinding Lights (The Weeknd Cover)",
+          "creator": "Kamileon",
+          "source": "audius"
+        },
+        {
+          "name": "Blinding Lights",
+          "creator": "The Weeknd",
+          "source": "deezer",
+          "isrc": "USUG11904206"
+        },
+        {
+          "name": "Blinding Lights",
+          "creator": "The Weeknd",
+          "source": "itunes",
+          "isrc": "USUG11904206"
+        }
+      ],
+      "esperado": [
+        {
+          "name": "Blinding Lights",
+          "creator": "The Weeknd",
+          "source": "deezer",
+          "variantType": "original"
+        },
+        {
+          "name": "Blinding Lights",
+          "creator": "The Weeknd",
+          "source": "itunes",
+          "variantType": "original"
+        },
+        {
+          "name": "The Weeknd - Blinding Lights (DJ Luciano Vel)",
+          "creator": "Luciano Deejay",
+          "source": "audius",
+          "variantType": "original"
+        },
+        {
+          "name": "The Weeknd - Blinding lights (Pivalk Remix)",
+          "creator": "Pivalk",
+          "source": "audius",
+          "variantType": "remix"
+        },
+        {
+          "name": "the weeknd - blinding lights (soldat remix)",
+          "creator": "soldat",
+          "source": "audius",
+          "variantType": "remix"
+        },
+        {
+          "name": "The Weeknd Blinding Lights - [COVER]",
+          "creator": "DJ-M",
+          "source": "audius",
+          "variantType": "cover"
+        },
+        {
+          "name": "Blinding Lights (The Weeknd Cover)",
+          "creator": "Kamileon",
+          "source": "audius",
+          "variantType": "cover"
+        }
+      ],
+      "oQueProva": [
+        "o heroi nao e cover nem remix",
+        "a gravacao oficial fica entre as tres primeiras"
+      ]
+    },
+    {
+      "nome": "adele hello",
+      "titulo": "cover nao vira primeiro resultado",
+      "consulta": "adele hello",
+      "entrada": [
+        {
+          "name": "Hello- Adele (Viváswan Cover)",
+          "creator": "Vivaswan",
+          "source": "audius"
+        },
+        {
+          "name": "Hello Adele",
+          "creator": "Jupiter Jayne",
+          "source": "audius"
+        },
+        {
+          "name": "Hello - Adele Phone Booth remix",
+          "creator": "Brian",
+          "source": "audius"
+        },
+        {
+          "name": "Hello",
+          "creator": "Adele",
+          "source": "deezer",
+          "isrc": "GBBKS1500214"
+        },
+        {
+          "name": "Hello",
+          "creator": "Adele",
+          "source": "itunes",
+          "isrc": "GBBKS1500214"
+        }
+      ],
+      "esperado": [
+        {
+          "name": "Hello",
+          "creator": "Adele",
+          "source": "deezer",
+          "variantType": "original"
+        },
+        {
+          "name": "Hello",
+          "creator": "Adele",
+          "source": "itunes",
+          "variantType": "original"
+        },
+        {
+          "name": "Hello Adele",
+          "creator": "Jupiter Jayne",
+          "source": "audius",
+          "variantType": "original"
+        },
+        {
+          "name": "Hello - Adele Phone Booth remix",
+          "creator": "Brian",
+          "source": "audius",
+          "variantType": "remix"
+        },
+        {
+          "name": "Hello- Adele (Viváswan Cover)",
+          "creator": "Vivaswan",
+          "source": "audius",
+          "variantType": "cover"
+        }
+      ],
+      "oQueProva": [
+        "o heroi nao e cover nem remix",
+        "a gravacao oficial fica entre as tres primeiras"
+      ]
+    },
+    {
+      "nome": "anitta envolver",
+      "titulo": "o original fica em primeiro E os remixes sobrevivem",
+      "consulta": "anitta envolver",
+      "entrada": [
+        {
+          "name": "Envolver",
+          "creator": "Anitta",
+          "source": "deezer",
+          "isrc": "BRWJL2100123"
+        },
+        {
+          "name": "Envolver Remix",
+          "creator": "Anitta",
+          "source": "deezer"
+        },
+        {
+          "name": "Envolver (Anitta Freestyle)",
+          "creator": "Mesh Kiviu Msanii",
+          "source": "deezer"
+        },
+        {
+          "name": "Envolver (8-Bit Anitta Emulation)",
+          "creator": "8-Bit Arcade",
+          "source": "deezer"
+        },
+        {
+          "name": "Envolver (Originally Performed by Anitta)",
+          "creator": "Backing Business",
+          "source": "deezer"
+        }
+      ],
+      "esperado": [
+        {
+          "name": "Envolver",
+          "creator": "Anitta",
+          "source": "deezer",
+          "variantType": "original"
+        },
+        {
+          "name": "Envolver Remix",
+          "creator": "Anitta",
+          "source": "deezer",
+          "variantType": "remix"
+        },
+        {
+          "name": "Envolver (Anitta Freestyle)",
+          "creator": "Mesh Kiviu Msanii",
+          "source": "deezer",
+          "variantType": "remix"
+        },
+        {
+          "name": "Envolver (8-Bit Anitta Emulation)",
+          "creator": "8-Bit Arcade",
+          "source": "deezer",
+          "variantType": "instrumental"
+        },
+        {
+          "name": "Envolver (Originally Performed by Anitta)",
+          "creator": "Backing Business",
+          "source": "deezer",
+          "variantType": "karaoke"
+        }
+      ],
+      "oQueProva": [
+        "o heroi nao e cover nem remix",
+        "a gravacao oficial fica entre as tres primeiras"
+      ]
+    },
+    {
+      "nome": "legiao urbana tempo perdido",
+      "titulo": "original antes das versoes ao vivo",
+      "consulta": "legiao urbana tempo perdido",
+      "entrada": [
+        {
+          "name": "Tempo Perdido",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "isrc": "BRROB8600123"
+        },
+        {
+          "name": "Tempo Perdido (Ao Vivo)",
+          "creator": "Legião Urbana",
+          "source": "deezer"
+        },
+        {
+          "name": "Tempo Perdido (Live)",
+          "creator": "Legião Urbana",
+          "source": "deezer"
+        },
+        {
+          "name": "Metrópole",
+          "creator": "Legião Urbana",
+          "source": "deezer"
+        },
+        {
+          "name": "Índios",
+          "creator": "Legião Urbana",
+          "source": "deezer"
+        }
+      ],
+      "esperado": [
+        {
+          "name": "Tempo Perdido",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "variantType": "original"
+        },
+        {
+          "name": "Tempo Perdido (Live)",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "variantType": "live"
+        },
+        {
+          "name": "Tempo Perdido (Ao Vivo)",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "variantType": "live"
+        },
+        {
+          "name": "Metrópole",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "variantType": "original"
+        },
+        {
+          "name": "Índios",
+          "creator": "Legião Urbana",
+          "source": "deezer",
+          "variantType": "original"
+        }
+      ],
+      "oQueProva": [
+        "o heroi nao e cover nem remix",
+        "a gravacao oficial fica entre as tres primeiras"
+      ]
+    }
+  ]
+}

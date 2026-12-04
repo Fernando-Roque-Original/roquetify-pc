@@ -1,0 +1,867 @@
+{
+  "_leia": "Especificacao portatil de rank.mjs. Cada caso traz o NOME do teste original, as CATEGORIAS que ele cobre, e o que ele exercita. Os corpos estao em test/relevancia.test.js -- este arquivo diz QUAIS casos o Kotlin tem de satisfazer, e nao reescreve o codigo deles.",
+  "geradoDe": "test/relevancia.test.js",
+  "totalCasos": 64,
+  "casosEncontrados": 64,
+  "porCategoria": {
+    "ordem": 39,
+    "escopo": 42,
+    "nome": 40,
+    "artista": 36,
+    "variante": 26,
+    "consulta": 18,
+    "penalidade": 5,
+    "duracao": 3
+  },
+  "porFuncao": {
+    "ranquear": 7,
+    "ordenarPorIdentidade": 32,
+    "deduplicarPorIdentidade": 12,
+    "pontuarIdentidade": 24,
+    "tipoDeVariante": 3,
+    "normalizar": 1
+  },
+  "escopos": {
+    "soundcloud": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "audius": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "bandcamp": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "internet-archive": {
+      "audioScope": "full",
+      "seekable": true,
+      "truncatedAt": 0
+    },
+    "youtube-music": {
+      "audioScope": "partial",
+      "seekable": false,
+      "truncatedAt": 917504
+    },
+    "deezer": {
+      "audioScope": "preview",
+      "seekable": false,
+      "truncatedAt": 0
+    },
+    "itunes": {
+      "audioScope": "preview",
+      "seekable": false,
+      "truncatedAt": 0
+    },
+    "musicbrainz": {
+      "audioScope": "metadata",
+      "seekable": false,
+      "truncatedAt": 0
+    }
+  },
+  "casos": [
+    {
+      "nome": "CATEGORIA: a faixa sobe na frente de artistas e albuns na busca mista",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "CATEGORIA: numa categoria especifica a prioridade nao se aplica",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "REPRODUCAO: um PERFIL nao ganha o desempate de audio por tabela",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "REPRODUCAO: podcast, episodio e audiolivro SAO audio; album e playlist nao",
+      "categorias": [
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "CATEGORIA: sem categoria informada, o comportamento antigo e mantido",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "CATEGORIA: a prioridade nao depende da ORDEM DE ENTRADA",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "CANARIO \"the weeknd blinding lights\": a gravacao oficial vence os covers",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 7,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "CANARIO \"adele hello\": cover nao vira primeiro resultado",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "artista"
+      ],
+      "faixasMontadas": 5,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "CANARIO \"anitta envolver\": o original fica em primeiro E os remixes sobrevivem",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "nome"
+      ],
+      "faixasMontadas": 5,
+      "exercita": [
+        "deduplicarPorIdentidade",
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "CANARIO \"legiao urbana tempo perdido\": original antes das versoes ao vivo",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "nome"
+      ],
+      "faixasMontadas": 5,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "a gravacao oficial em AMOSTRA vence o cover que toca INTEIRO",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "entre DOIS originais identicos, a fonte completa ganha da amostra",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "entre dois originais, a fonte truncada perde para a completa",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "a reproducao NUNCA passa na frente de identidade menor",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "nome"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "tipoDeVariante reconhece as palavras vistas nas buscas reais",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "tipoDeVariante"
+      ]
+    },
+    {
+      "nome": "remaster NAO e tratado como variante",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "tipoDeVariante"
+      ]
+    },
+    {
+      "nome": "a variante tambem e lida no nome do ARTISTA",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "tipoDeVariante"
+      ]
+    },
+    {
+      "nome": "ordenarPorIdentidade nao altera a lista de entrada",
+      "categorias": [
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ordenarPorIdentidade e ESTAVEL em empate real",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "o desempate de REPRODUCAO decide entre identidades iguais",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "lista vazia, nula ou invalida nao explode",
+      "categorias": [
+        "escopo"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "deduplicarPorIdentidade",
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "consulta vazia nao inventa relevancia",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar funde a MESMA gravacao com sufixo de remaster",
+      "categorias": [],
+      "faixasMontadas": 2,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar NAO funde original e remix",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar prefere a MAIOR identidade — e nao mais a primeira",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar NAO funde um artista com uma faixa de mesmo nome",
+      "categorias": [
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar usa o ESCOPO DE AUDIO quando a identidade EMPATA",
+      "categorias": [
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "deduplicar NAO deixa o escopo passar na frente da identidade",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ranquear ORDENA antes de deduplicar, entao sobrevive o melhor",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "sem ISRC para desempatar, a fonte completa sobrevive",
+      "categorias": [
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "ranquear NAO funde artistas diferentes com o mesmo titulo",
+      "categorias": [
+        "variante",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ranquear"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: so a penalidade de variante pode decidir aqui",
+      "categorias": [
+        "penalidade",
+        "variante",
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a DIVISAO correta vence o upload que enfia o artista no titulo",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a divisao NAO dispara quando o artista esta errado",
+      "categorias": [
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: so a identidade do NOME decide aqui",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: so o ARTISTA decide aqui",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: o peso do artista tem tamanho travado",
+      "categorias": [
+        "consulta",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: o bonus do nome contido tem tamanho travado",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: o peso do artista tem tamanho travado",
+      "categorias": [
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "SEM-DIVISAO: a penalidade de variante decide mesmo com a divisao zerada",
+      "categorias": [
+        "penalidade",
+        "variante",
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: so o ISRC pode decidir aqui",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: o bonus de nome IGUAL e decisivo, e nao so amplificador",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: o bonus de nome IGUAL nao vale para nome que so CONTEM",
+      "categorias": [
+        "variante",
+        "consulta",
+        "nome"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a penalidade de variante INVERTE ordem que a identidade textual erra",
+      "categorias": [
+        "penalidade",
+        "variante",
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a hierarquia de variantes esta correta e ordenada",
+      "categorias": [
+        "penalidade",
+        "variante",
+        "ordem",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 1,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a estabilidade e garantida pela especificacao, nao pelo indice",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 1,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: o bonus de nome IGUAL e pequeno de proposito, e nao decisivo sozinho",
+      "categorias": [
+        "penalidade",
+        "variante",
+        "consulta",
+        "nome"
+      ],
+      "faixasMontadas": 1,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a divisao vale 260 e o nome sem sobra soma mais 40",
+      "categorias": [
+        "ordem",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a divisao tem piso e teto verificaveis",
+      "categorias": [
+        "consulta",
+        "nome"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a PREVIA de 30s nao recebe credito de DIVISAO",
+      "categorias": [
+        "variante",
+        "duracao",
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a janela da previa cobre 25..45s e nada fora dela",
+      "categorias": [
+        "duracao",
+        "consulta"
+      ],
+      "faixasMontadas": 1,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: o FRAGMENTO de 4s nao vence a gravacao completa",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "consulta",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: o fragmento ainda ganha de uma VARIANTE",
+      "categorias": [
+        "variante"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "O CONTRATO DE DURACAO: todo provedor usa durationSeconds, nao duration",
+      "categorias": [
+        "duracao",
+        "ordem"
+      ],
+      "faixasMontadas": 6,
+      "exercita": [
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: so a deduplicacao pelo tipo de variante pode decidir aqui",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 7,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: so a deduplicacao pelo ARTISTA pode decidir aqui",
+      "categorias": [
+        "variante",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 7,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a deduplicacao funde reedicoes, mas nao gravacoes distintas",
+      "categorias": [
+        "variante",
+        "nome"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a ordem de entrada decide quando a chave empata",
+      "categorias": [
+        "ordem",
+        "artista"
+      ],
+      "faixasMontadas": 2,
+      "exercita": [
+        "deduplicarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a estabilidade do sort preserva a ordem de entrada",
+      "categorias": [
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a escala de identidade domina a de reproducao",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo",
+        "nome",
+        "artista"
+      ],
+      "faixasMontadas": 4,
+      "exercita": [
+        "ordenarPorIdentidade",
+        "pontuarIdentidade"
+      ]
+    },
+    {
+      "nome": "ISOLAMENTO: a escala de reproducao tem um teto de 10, e nao mais",
+      "categorias": [
+        "escopo"
+      ],
+      "faixasMontadas": 4,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "cada item carrega identityScore e variantType",
+      "categorias": [
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 1,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "o identityScore explica a ordem: maior score, posicao melhor",
+      "categorias": [
+        "variante",
+        "ordem",
+        "escopo"
+      ],
+      "faixasMontadas": 3,
+      "exercita": [
+        "ordenarPorIdentidade"
+      ]
+    },
+    {
+      "nome": "normalizar tira acento, caixa e pontuacao",
+      "categorias": [
+        "variante"
+      ],
+      "faixasMontadas": 0,
+      "exercita": [
+        "normalizar"
+      ]
+    }
+  ]
+}

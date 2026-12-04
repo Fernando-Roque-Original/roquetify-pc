@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Medicao de cifra — WebCrypto</title>
+<style>
+  body { background:#0a0a0a; color:#e8e8e8; font:13px/1.5 ui-monospace,Consolas,monospace; margin:0; padding:24px; }
+  h1 { font-size:15px; font-weight:600; color:#8ef; }
+  pre { white-space:pre-wrap; background:#111; border:1px solid #222; padding:16px; border-radius:6px; }
+</style>
+</head>
+<body>
+<h1>Medicao de custo de cifra — WebCrypto (navegador real)</h1>
+<pre id="saida">executando…</pre>
+<script type="module">
+  const out = document.getElementById('saida');
+  const linhas = [];
+  const log = (s) => { linhas.push(s); out.textContent = linhas.join('\n'); };
+  out.textContent = '';
+  try {
+    const { medirWebCrypto } = await import('./webcrypto.mjs');
+    await medirWebCrypto(log);
+    // Os numeros crus ficam onde uma sonda automatizada consegue ler.
+    globalThis.__CIFRA_MEDICAO__ = linhas.join('\n');
+    globalThis.__CIFRA_OK__ = true;
+    log('\n[done]');
+  } catch (e) {
+    log('ERRO: ' + (e?.stack ?? e));
+    globalThis.__CIFRA_OK__ = false;
+    globalThis.__CIFRA_MEDICAO__ = linhas.join('\n');
+  }
+</script>
+</body>
+</html>

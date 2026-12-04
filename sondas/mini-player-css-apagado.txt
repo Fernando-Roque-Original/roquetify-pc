@@ -1,0 +1,155 @@
+# Os blocos de `is-mini-player` que a consolidacao de 21/10 removeu.
+# **Guardados porque apagar sem guardar e o oposto de documentar.**
+
+# ---- L703: body.is-mini-player ----
+manho fixo iguala o alinhamento optico entre botoes vizinhos — era
+   exatamente
+
+# ---- L704: body.is-mini-player .desktop-shell, body.is-mini-player .queue-panel, body.is-mini-player .lyrics-panel, body.is-mini-player .toast ----
+isso que fazia os glifos antigos parecerem desalinhados. */
+.icon-button svg, .player-toggle svg { width: 16px; height: 16px; fill: currentColor; display: block;
+
+# ---- L706: body.is-mini-player .player-dock ----
+ { width: 18px; height: 18px; }
+/* Play e pause sao dois <svg> irmaos; quem estiver sem [hidden] aparece. */
+.player-toggle svg[hidden], .icon-button svg[hidden], .icon-button [data-icon][hidden] { display: none; }
+.player-toggle svg[hidden] { display: none; }
+.queue-autoplay { display: flex;
+
+# ---- L710: body.is-mini-player .now-playing ----
+s: flex-start; gap: 10px; padding: 12px 20px; color: var(--subtext); font-size: .85rem; line-height: 1.5; }
+.queue-autoplay 
+
+# ---- L711: body.is-mini-player .now-playing img ----
+put { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--brand); }
+.source-dialog .public-playlist-option { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; li
+
+# ---- L712: body.is-mini-player .now-playing::before ----
+1.5; margin-block: 12px; }
+.source-dialog .public-playlist-option input { width: 18px; height: 18px; margin: 2px 0 0; padding: 0; accent-color: var(--brand); }
+#history-back svg, #history-forward svg { width: 20px; height: 20px; fill: none; stroke: currentColor; s
+
+# ---- L714: body.is-mini-player .player-copy ----
+: 2; stroke-linecap: round; stroke-linejoin: round; }
+.timeline { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; gap: 8px; color: var(--subtext); font-size: .63rem; font-variant-numeric: tabular-nums; }
+input[type="range"] { height: 4px; accent-color: var(--bra
+
+# ---- L717: body.is-mini-player .player-copy span ----
+play: flex; align-items: center; justify-content: flex-end; gap: 9px; color: var(--subtext); font-size: .6rem; }
+.player-tools input { width: mi
+
+# ---- L718: body.is-mini-player #player-title ----
+100px, 8vw); }
+.player-tools a { margin-left: 6px; color: var(--subtext); 
+
+# ---- L719: body.is-mini-player #player-artist ----
+ext-underline-offset: 4px; }
+.player-tools a:hover { color: white; }
+.compact-select { d
+
+# ---- L721: body.is-mini-player #player-favorite ----
+x; align-items: center; gap: 3px; }
+.compact-select sel
+
+# ---- L722: body.is-mini-player .transport ----
+: 54px; height: 30px; padding: 0 5px; font-size: .7rem; }
+.sleep-select select { width: 80px; }
+
+.queue-panel { position: fixed
+
+# ---- L725: body.is-mini-player .transport-buttons ----
+z-index: 55; top: 8px; right: 8px; bottom: 102px; width: min(380px, calc(100vw - 24px)); padding: 20px 12px; overflow: hi
+
+# ---- L725: body.is-mini-player .player-dock .player-toggle ----
+hadow: -18px 0 40px rgba(0,0,0,.4); }
+.queue-panel header { display: flex; align-items
+
+# ---- L726: body.is-mini-player .player-dock #player-toggle ----
+center; justify-content: space-between; padding: 0 8px 14px; }
+.queue-panel header sma
+
+# ---- L727: body.is-mini-player .timeline ----
+ { color: var(--subtext); }
+.queue-panel h2 { margin: 2px 0 0; font-size: 1.45rem; }
+.queue-panel header button { width: 34px; height: 34px; color: var(--subtext); backgrou
+
+# ---- L729: body.is-mini-player .player-tools ----
+rent; border: 0; border-radius: 50%; cursor: pointer; font-size: 1.5rem; }
+.queue-panel header button:hover { color: white; backg
+
+# ---- L730: body.is-mini-player .player-tools .icon-button ----
+--highlight); }
+.queue-list { height: calc(100% - 66px); overflow-y: auto; scroll
+
+# ---- L731: body.is-mini-player .now-playing ----
+ thin; }
+/* ---------------------------------------------------------------------------
+   FILA REORDENAVEL POR ARRASTAR (adicionado 2026-10-20)
+   ----------------------
+
+# ---- L734: body.is-mini-player .now-playing img ----
+---------------------------------------------------
+   A grade ganha uma coluna a mais a esquerda: a ALCA. Arrastar so pela alca
+   mantem o clique na linha c
+
+# ---- L736: body.is-mini-player .player-copy ----
+o "tocar esta faixa" — tornar a linha inteira
+   a
+
+# ---- L739: body.is-mini-player .player-copy span ----
+s-dragging` e `is-drop-target` sao os dois estados do arrasto:
+     - `is-dragging`     na linha que esta sendo arrastada (origem
+
+# ---- L741: body.is-mini-player #player-title ----
+     - `is-drop-target`  na linha sob o cursor (destino)
+
+
+# ---- L743: body.is-mini-player #player-artist ----
+   O `is-drop-target` usa a cor da marca e um traco no TOPO porque o
+   resultad
+
+# ---- L744: body.is-mini-player .transport ----
+ "fica ANTES deste" — o traco mostra exatamente onde o
+   item vai cair, em vez de so destacar a li
+
+# ---- L745: body.is-mini-player .transport-buttons ----
+a inteira. */
+.queue-item { display: grid; grid-template-columns: 18px 46px minmax(0, 1fr) 32px; align-items: center; gap:
+
+# ---- L746: body.is-mini-player .timeline ----
+0px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+/* queue-item: o hover nao pinta a linha - ver a regra `.track-row:hover` acima. */
+.queu
+
+# ---- L748: body.is-mini-player .player-tools ----
+urrent strong { color: var(--brand); }
+.queue-item img { width: 46px; height: 46px; object-fit: cover; borde
+
+# ---- L791: body.is-mini-player .now-playing ----
+tton { align-self: flex-start; color: var(--subtext); background: transparent; border: 1px solid
+
+# ---- L791: body.is-mini-player .now-playing img ----
+var(--highlight); border-radius: 4px; padding: 6px 10px; cursor: po
+
+# ---- L791: body.is-mini-player .transport ----
+nter; font-size: .8rem; }
+.eq-panel .text-bu
+
+# ---- L792: body.is-mini-player .transport-buttons ----
+ton:hover { color: white; border-color: var(--brand)
+
+# ---- L792: body.is-mini-player .timeline ----
+ }
+/* Tela estreita: 10 sliders verticais nao cabem legiveis. Rola na horizontal
+
+
+# ---- L794: body.is-mini-player .player-tools ----
+  em vez de espremer cada um a poucos pixels. */
+@me
+
+# ---- L796: body.is-mini-player #mini-player-toggle ----
+verflow-x: auto; padding-bottom: 12px; }
+}
+
+.lyrics-panel
+

@@ -1,0 +1,11 @@
+{
+  "capturedAt": "2026-10-18",
+  "scope": "Public YouTube Music metadata references, not acoustic identification or independent original-master labels",
+  "samples": [
+    { "videoId": "Sz9wCiTHauw", "name": "SOLTO", "creator": "Djonga, Hot & Coyote Beatz", "artistNames": ["Djonga", "Hot", "Coyote Beatz"], "durationSeconds": 220, "sourceUrl": "https://www.youtube.com/watch?v=Sz9wCiTHauw" },
+    { "videoId": "DlFXDl_ROAM", "name": "Die With A Smile", "creator": "Lady Gaga & Bruno Mars", "artistNames": ["Lady Gaga", "Bruno Mars"], "durationSeconds": 252, "sourceUrl": "https://www.youtube.com/watch?v=DlFXDl_ROAM" },
+    { "videoId": "XfEMj-z3TtA", "name": "STAY", "creator": "The Kid LAROI & Justin Bieber", "artistNames": ["The Kid LAROI", "Justin Bieber"], "durationSeconds": 142, "sourceUrl": "https://www.youtube.com/watch?v=XfEMj-z3TtA" },
+    { "videoId": "VKC_hzJ3jzg", "name": "Señorita", "creator": "Shawn Mendes & Camila Cabello", "artistNames": ["Shawn Mendes", "Camila Cabello"], "durationSeconds": 191, "sourceUrl": "https://www.youtube.com/watch?v=VKC_hzJ3jzg" },
+    { "videoId": "jPe0bX_GtBo", "name": "INDUSTRY BABY", "creator": "Lil Nas X & Jack Harlow", "artistNames": ["Lil Nas X", "Jack Harlow"], "durationSeconds": 212, "sourceUrl": "https://www.youtube.com/watch?v=jPe0bX_GtBo" }
+  ]
+}

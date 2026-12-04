@@ -1,0 +1,592 @@
+/* Carregar após styles.css. O tema padrão conserva a aparência atual. */
+/* Preset próprio: superfícies sólidas, sem backdrop-filter nem vídeo contínuo. */
+html[data-theme="soft"] {
+  --black: #0b1018; --base: #141d2a; --raised: #1f2b3c;
+  --highlight: #2e3f55; --soft: #35465d; --line: #40516b;
+  --subtext: #cbd5e1; --muted: #9bacbf;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+html[data-theme="soft"] .workspace { background: var(--base); }
+html[data-theme="soft"] .topbar { background: var(--base); }
+html[data-theme="soft"] .player-dock {
+  border-top: 1px solid var(--line);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 -8px 24px #00000030;
+}
+html[data-theme="soft"] .player-toggle { color: #ffffff; background: transparent; border: 1px solid var(--line); }
+html[data-theme="soft"] .album-card { border-radius: 12px; }
+#player-current, #player-duration { font-variant-numeric: tabular-nums; }
+
+html[data-theme="black"] {
+  --black: #000000;
+  --base: #000000;
+  --raised: #0c0c0c;
+  --highlight: #1b1b1b;
+  --soft: #222222;
+  --line: #303030;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+
+html[data-theme="midnight"] {
+  --black: #060b14;
+  --base: #0e1726;
+  --raised: #152136;
+  --highlight: #20304a;
+  --soft: #253650;
+  --line: #354762;
+  --subtext: #b8c6dc;
+  --muted: #90a0b8;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+
+/* ===========================================================================
+   OS TEMAS PORTADOS DO SPICETIFY — quatro, e cada um com a sua identidade
+   ===========================================================================
+   **O pedido do operador, literal:** *"era pra ter os do spicify e tal la pra
+   poder personalizar"* — *e a lista dos cinco que ele nomeou foi: Fluent,
+   Default Dynamic, Hazy, Galaxy, Retroblur.*
+
+   ---------------------------------------------------------------------------
+   E POR QUE ELES PRECISAM ESTAR AQUI, e nao so no preset
+   ---------------------------------------------------------------------------
+   **O `normalizeThemePreferences` RECUSA um tema que nao esteja na lista** —
+   *e recusa **em silencio**, caindo para `dark`.* **Foi medido hoje:**
+
+       theme: ["dark", "black", "midnight", "soft"].includes(...)
+                 ? value.theme : DEFAULTS.theme
+
+   > ***`theme: "fluent"` virava `"dark"`, sem erro e sem aviso.***
+
+   ***Um preset que aponta para um tema que o CSS nao desenha nao faz nada*** —
+   *e nao reclama.* **Por isso o tema novo entra nos DOIS lugares, e o teste
+   `tema-portado.test.js` confere que os dois nao divergem.**
+
+   ---------------------------------------------------------------------------
+   E CADA UM E UMA TRADUCAO, e nao uma copia
+   ---------------------------------------------------------------------------
+   *O formato do Spicetify e um `color.ini` com dezenas de chaves de nomes
+   proprios (`main`, `sidebar`, `player`, `card`, `selected-row`...). O nosso e
+   **nove variaveis** — *e a traducao e o trabalho, nao a copia.*
+
+       --black --base --raised --highlight --soft --line --subtext --muted
+       (e o `--brand` vem do acento, e nao do tema)
+
+   > ***Traduzir e escolher o que cada um dos nove vira — e o que se perde na
+   > traducao fica dito, e nao escondido.***
+   */
+
+/* --- FLUENT: superficies com profundidade, cantos suaves ---------------- */
+/* *A identidade do Fluent e o acrilico: superficies que parecem camadas, e nao
+   um plano so. Traduzido para nove variaveis, isso e um `--raised` mais claro
+   que o `--base`, e um `--line` visivel.* */
+html[data-theme="fluent"] {
+  --black: #1b1b1f;
+  --base: #202024;
+  --raised: #2b2b30;
+  --highlight: #35353b;
+  --soft: #3d3d44;
+  --line: #4a4a52;
+  --subtext: #d6d6dd;
+  --muted: #a0a0ab;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+
+/* --- GALAXY: fundo profundo, com roxo e estrelas ----------------------- */
+/* *O Galaxy e escuro e saturado: um azul-violeta profundo, e o texto fica
+   claro para o contraste.* */
+html[data-theme="galaxy"] {
+  --black: #0a0616;
+  --base: #120a24;
+  --raised: #1c1136;
+  --highlight: #2a1a52;
+  --soft: #35216a;
+  --line: #45308a;
+  --subtext: #d9d0f5;
+  --muted: #a294d0;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+
+/* --- HAZY: claro, com nevoa -------------------------------------------- */
+/* *O Hazy e um tema de fundo claro e baixo contraste — a "nevoa". O texto
+   escurece, e as superficies ficam proximas umas das outras.* */
+html[data-theme="hazy"] {
+  --black: #dfe3ea;
+  --base: #e8ecf2;
+  --raised: #f2f4f8;
+  --highlight: #ffffff;
+  --soft: #ffffff;
+  --line: #c6ccd8;
+  --subtext: #2b3242;
+  --muted: #5d6675;
+  /* **O TEXTO PRINCIPAL** - *e o `hazy` nao o definia:*
+   * herdava o BRANCO do `:root`, e por isso o texto sumia. */
+  --text: #14181f;
+  /* **O veu INVERTIDO** - *num tema claro, a luz seria invisivel.* */
+  --veu: rgb(0 0 0 / .05);
+  --veu-forte: rgb(0 0 0 / .10);
+  --veu-suave: rgb(0 0 0 / .03);
+  --icone-fraco: rgb(0 0 0 / .62);
+  --texto-suave: rgb(0 0 0 / .66);
+}
+
+/* --- RETROBLUR: o retro, com o calor do ambar -------------------------- */
+/* *O Retroblur e escuro e quente: um marrom-ambar, e nao um cinza.* */
+html[data-theme="retroblur"] {
+  --black: #1a1310;
+  --base: #221a15;
+  --raised: #2e231c;
+  --highlight: #3d2f25;
+  --soft: #4a392d;
+  --line: #5c4738;
+  --subtext: #e8d9c8;
+  --muted: #b8a08a;
+  /* =========================================================================
+   * OS VEUS — e o tema decide de que lado eles caem
+   * =========================================================================
+   * ***Num tema ESCURO o veu e BRANCO** (luz por cima da superficie).*
+   * ***Num tema CLARO ele e PRETO** (sombra por cima).*
+   *
+   * > ***"Nao se pinta branco por cima de branco."***
+   * ====================================================================== */
+  --veu: rgb(255 255 255 / .08);
+  --veu-forte: rgb(255 255 255 / .16);
+  --veu-suave: rgb(255 255 255 / .04);
+  --icone-fraco: rgb(255 255 255 / .7);
+  --texto-suave: rgb(255 255 255 / .72);
+}
+
+/* **E os tres temas CLAROS precisam de texto escuro no dock e na barra** —
+   *porque o `styles.css` escreve `color: white` em varios lugares, e num fundo
+   claro isso some.* *Foi o defeito do mini player, e ele nao pode voltar por
+   causa de um tema novo.* */
+html[data-theme="hazy"] .player-dock,
+html[data-theme="hazy"] .topbar {
+  color: var(--subtext);
+}
+html[data-theme="hazy"] .player-copy strong { color: var(--subtext); }
+html[data-theme="hazy"] .player-copy span { color: var(--muted); }
+
+html[data-theme="black"] .workspace,
+html[data-theme="midnight"] .workspace,
+html[data-theme="galaxy"] .workspace,
+html[data-theme="fluent"] .workspace,
+html[data-theme="retroblur"] .workspace,
+html[data-theme="hazy"] .workspace {
+  background: linear-gradient(180deg, var(--highlight), var(--base) 340px);
+}
+
+html[data-theme="black"] .topbar,
+html[data-theme="midnight"] .topbar,
+html[data-theme="galaxy"] .topbar,
+html[data-theme="fluent"] .topbar,
+html[data-theme="retroblur"] .topbar,
+html[data-theme="hazy"] .topbar {
+  background: var(--base);
+}
+
+html[data-theme] .desktop-shell,
+html[data-theme] .player-dock {
+  background: var(--black);
+}
+
+html[data-theme] .primary-button,
+html[data-theme] .play-button,
+html[data-theme] .library-row-actions button:first-child,
+html[data-theme] #offline-filter[aria-pressed="true"] {
+  color: var(--brand-foreground, #000000);
+}
+
+html[data-density="compact"] .track-row {
+  min-height: 54px;
+  padding-block: 4px;
+  gap: 10px;
+}
+
+html[data-density="compact"] .track-row img { width: 40px; height: 40px; }
+html[data-density="compact"] .library-list:not(.is-grid) .library-row {
+  min-height: 58px;
+  padding-block: 4px;
+  gap: 10px;
+}
+html[data-density="compact"] .library-list:not(.is-grid) .library-row img { width: 44px; height: 44px; }
+
+/* ===========================================================================
+   O GRID DO SELETOR DE COR — e o que ele estava governando sem ninguem notar
+   ===========================================================================
+   **A regra original era esta:**
+
+       .appearance-custom-group:not([hidden]) {
+         display: grid;
+         grid-template-columns: minmax(0, 1fr) 56px;    <<< a coluna dos 56px
+         gap: 8px 12px;
+       }
+
+   **Ela foi escrita para UMA coisa:** *o `<input type="color">` da linha 84 —
+   *a coluna de `56px` era a **amostra de cor**.*
+
+   ---------------------------------------------------------------------------
+   E O ITEM 5 TROCOU O `<input type="color">` — e deixou o GRID
+   ---------------------------------------------------------------------------
+   *O seletor de cor proprio entrou (item 5, entregue).* **Mas o grid que existia
+   **so** para ele ficou — e passou a governar o que veio depois:**
+
+       o `input` do "Nome do visual" ...... **metade da largura**
+       os tres botoes ..................... **um por linha, encolhidos a esquerda**
+
+   > ***O operador circulou os tres botoes num print e disse:***
+   > ***"esses botoes tbm estao meio fora de escopo as linhas em volta deles"***
+   >
+   > *E as "linhas em volta" sao as **bordas dos proprios botoes**, cada um na sua
+   > linha — porque a segunda coluna de `56px` ficou vazia, e eles caem na
+   > primeira.*
+
+   ---------------------------------------------------------------------------
+   A CORRECAO: a coluna de 56px sai, e o grupo vira uma fileira
+   ---------------------------------------------------------------------------
+   **A marcacao:**
+
+       display: grid;  grid-template-columns: minmax(0, 1fr) 56px;
+   **vira**
+       display: flex;  flex-wrap: wrap;  align-items: center;
+
+   **E os botoes ficam com a largura do conteudo, lado a lado** — *como o
+   "Restaurar padrao" e o "Exportar biblioteca", que ja estao certos no resto do
+   dialogo.*
+
+   > ***Uma correcao, e ela resolve as duas coisas que o print mostra.***
+   */
+/* ===========================================================================
+   2026-10-30 — O `flex` AQUI ESTAVA A GOVERNAR O BLOCO DA COR. *E errado.*
+   ===========================================================================
+   *O operador, com o print das Preferências:* ***«em preferencias arrumar essa
+   linha errada entre as bolas de seleçao do destaque; *melhorar aquilo ali, ta
+   meio errado o alinhamento das divs».***
+
+   ***MEDIDO com `CSS.getMatchedStylesForNode`: a regra que ganha e' ESTA** (0,2,0),
+   *e nao a `.appearance-custom-group { display: grid }` do `styles.css` (0,1,0):*
+
+       .appearance-custom-group:not([hidden]) { display: ***flex***; flex-wrap: wrap; align-items: center; }
+
+   *O efeito, medido:*
+
+       «Cor personalizada» ...... x=642  w=147
+       o `.cor-seletor` ......... x=***801***  w=220    <- empurrado para a direita
+       `#appearance-custom-status`  x=642  w=501        <- e volta 'a esquerda
+
+   > ### ***«O `flex` foi posto para os TRES BOTOES do "Nome do visual" ficarem
+   > ### lado a lado — *mas esses botoes nao estao neste bloco.*
+   > ### E este bloco e' uma COLUNA: rotulo · seletor · status.»***
+
+   *A cura: volta a `grid`. *O `flex` que os botoes precisam vive no
+   `.appearance-preset` (outra regra, outro elemento), e o `.cor-seletor` e'
+   `display: flex` por si proprio (`styles.css:10447`).*
+
+   *`flex-wrap` e `align-items` saem com ele: *nao ha flex nenhum para os
+   governar.*
+   =========================================================================== */
+/* ===========================================================================
+   2026-10-30 (4.a) — ***«E' COMO SE TIVESSEM DUAS DIVS UMA EM CIMA DA OUTRA»***
+   ===========================================================================
+   *O operador, com a imagem onde ele circulou a linha a vermelho:*
+   ***«a linha ainda existe la; *e' como se tivessem duas divs uma em cima da
+   outra».***
+
+   ***MEDIDO a 895 x 1032 (o tamanho da imagem dele, `sondas/a-geometria-a-895.mjs`):***
+
+       o dialogo ..... `clientH=964` · centro visivel em ***1014*** · `scrollTop=442`
+       o fieldset .... `y=-292` -> ***1296***   (h=1588)
+       o grupo ....... `y=568`  -> `710`        (h=142)
+       `grupoSai` .... ***-585***   <- *DENTRO. A borda do fieldset nao e' a linha.*
+
+   ---------------------------------------------------------------------------
+   O QUE E' A «LINHA», ENTAO
+   ---------------------------------------------------------------------------
+   *O `.appearance-controls` e' um `grid` de **tres colunas**.*
+   *O `<label>` do «Destaque» ocupa **uma** (`grid-column: auto`), e o grupo da cor
+   ocupa **todas** (`1 / -1`).*
+
+       linha da grelha ........ «Destaque» [col 1]  │  ***vazio***  │  ***vazio***
+       linha seguinte ......... «Cor personalizada» (1 / -1)
+
+   ***Ao lado do `<select>` ha DUAS CELULAS VAZIAS.*** *E o `background` do grupo
+   (transparente) comeca na linha seguinte — *logo o que se ve^ junto ao select e'
+   **o fundo do dialogo**, e a fronteira entre os dois fundos le^-se como uma linha.*
+
+   > ### ***«Nao era uma borda nem uma sombra: *era o fundo de tras a aparecer
+   > ### nas celulas vazias ao lado do select.»***
+
+   *A cura: o grupo pinta o **seu** fundo, *igual ao do fieldset* — *e a fronteira
+   deixa de existir.*
+   =========================================================================== */
+.appearance-custom-group:not([hidden]) {
+  /* =========================================================================
+     2026-10-30 (3.a) — O `grid-column: 1 / -1` NUMA GRELHA DE UMA COLUNA
+     =========================================================================
+     ***O operador, e ele acertou na causa:*** *«e' porque quando o destaque esta
+     em personalizado ele expande para mostrar as bolinhas, e ai acaba
+     conflitando as divs».***
+
+     ***MEDIDO a 812 px (`sondas/a-barra-atras-do-rotulo.mjs`):***
+
+         o `.appearance-controls` ..... bg `rgb(8,32,47)` ✅ opaco
+         a grelha ..................... ***cols: 621px***   <- ***UMA coluna***
+         o grupo ...................... `grid-column: ***1 / -1***`
+         o status ..................... `grid-column: ***1 / -1***`
+
+     ***E em `styles.css:366`: `@media (max-width: 520px) { .appearance-controls
+     { grid-template-columns: 1fr } }`*** *— *uma coluna.*
+
+     > ### ***«`grid-column: 1 / -1` numa grelha de UMA coluna: *o `-1` nao
+     > ### existe, e o CSS Grid cria uma coluna IMPLICITA para o acomodar.*
+     > ### *Essa coluna nao tem rect, mas as suas linhas de grelha sao
+     > ### DESENHADAS»*** *— *e e' o que se ve^: uma barra atras do rotulo e uma
+     > ### linha a sair pela direita.*
+
+     ***A cura: o `1 / -1` so' faz falta com 2+ colunas.*** *Com uma, `auto` e'
+     *— *e a coluna implicita deixa de existir.*
+     ========================================================================= */
+  grid-column: 1 / -1;
+  display: grid;
+  /* =========================================================================
+     2026-10-30 (2.a) — O RESPIRO: *8 px era «mt perto», como o operador disse*
+     =========================================================================
+     ***MEDIDO (`o-espaco-do-rotulo-da-cor.mjs`):***
+
+         o rotulo ...... y=976  h=22  fundo=***998***
+         o seletor ..... y=***1006***  h=46        <- ***8 px depois***
+         o status ...... y=1060  h=42               <- 8 px depois do seletor
+
+     *E o operador:* ***«ainda ta mt perto ali da linha, vejja».***
+
+     *Os `8` eram o `gap` deste bloco.* *Passam a `16` — *o dobro*, que e' o
+     mesmo respiro que o dialogo usa entre blocos distintos.*
+
+     -------------------------------------------------------------------------
+     E O QUE **NAO** SE TOCA: a altura do campo
+     -------------------------------------------------------------------------
+     *Tentei baixar o campo de `46` para `34`, para casar com as bolinhas de
+     `28`.* ***E parei:*** *o `css-na-media-certa.test.js` exige **44 px** para
+     alvos de toque, e `34` quebrava a regra — *para ganhar um alinhamento que
+     nao se ve.*
+
+     > ### ***«A altura nao era o problema: o campo tem 44+ porque e' um alvo
+     > ### de toque. *O problema era o respiro de 8 px.»***
+     ========================================================================= */
+  gap: 16px 12px;
+  /* ***E o fundo (4.a):*** *sem isto, as celulas vazias ao lado do `<select>`
+     deixam ver o fundo do dialogo, *e a fronteira entre os dois fundos le^-se como
+     uma linha a atravessar o bloco.* */
+  background: var(--base);
+}
+/* ===========================================================================
+   2026-10-30 — E COM **UMA** COLUNA, O `1 / -1` SAI
+   ===========================================================================
+   *`styles.css:366` poe o fieldset a **uma** coluna abaixo de `520px` de janela.*
+   *Nessa altura o `1 / -1` deixa de fazer sentido — *e cria a coluna implicita que
+   desenha as linhas fantasma.*
+
+   *Aqui o grupo volta a `auto`, e a coluna implicita deixa de existir.*
+   =========================================================================== */
+@media (max-width: 520px) {
+  .appearance-custom-group:not([hidden]) { grid-column: auto; }
+  .appearance-custom-group small { grid-column: auto; }
+}
+/* **O `input` do nome ocupa a linha inteira.** *Antes ele dividia com uma coluna
+   de `56px` que nao existe mais.* */
+.appearance-custom-group:not([hidden]) > input[type="text"],
+.appearance-custom-group:not([hidden]) > input:not([type]) {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.appearance-custom-group label { margin: 0; }
+.appearance-custom-group small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.source-dialog .appearance-custom-group input[type="color"] {
+  width: 56px;
+  height: 44px;
+  padding: 4px;
+  cursor: pointer;
+}
+.appearance-custom-group input[aria-invalid="true"] { outline: 2px solid var(--subtext); outline-offset: 2px; }
+
+/* Nenhuma regra altera animações: prefers-reduced-motion continua com o SO. */
+.library-backup-controls { grid-column: 1 / -1; display: grid; gap: 12px; min-width: 0; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
+.library-backup-controls legend { font-weight: 700; padding-inline: 4px; }
+.library-backup-controls p { overflow-wrap: anywhere; }
+.source-dialog .library-backup-controls input[type="file"] { width: 100%; height: auto; padding: 10px; font: inherit; font-size: .8rem; }
+.library-backup-controls .library-backup-ack { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; line-height: 1.5; }
+.source-dialog .library-backup-ack input { width: 18px; height: 18px; margin: 2px 0 0; padding: 0; accent-color: var(--brand); }
+.library-backup-controls button { white-space: normal; }
+
+
+/* ===========================================================================
+ * OS QUATRO TEMAS NOVOS — dois escuros e DOIS CLAROS
+ * ===========================================================================
+ * ***O pedido do operador:***
+ *
+ * > ***"AUMENTAR OS THEMAS AINDA TME POUCOS E TBM PERMITIR MAIS
+ * > PERSONALIZACAO DAS CORES"***
+ *
+ * ---------------------------------------------------------------------------
+ * E POR QUE DOIS CLAROS
+ * ---------------------------------------------------------------------------
+ * ***Dos oito temas, SO O `hazy` e claro.*** *Quem trabalha de dia nao tinha
+ * escolha nenhuma — *e um tema claro nao e o `hazy` com outra cor: e outra
+ * decisao sobre os veus.*
+ *
+ * ---------------------------------------------------------------------------
+ * E A ANATOMIA, que e a mesma dos oito
+ * ---------------------------------------------------------------------------
+ *     6 superficies ... --black --base --raised --highlight --soft --line
+ *     3 de texto ...... --text --subtext --muted
+ *     5 veus .......... --veu --veu-forte --veu-suave --icone-fraco --texto-suave
+ *
+ * ***E a regra, escrita no ficheiro por mim, e que vale para os quatro:***
+ *
+ * > ***"Num tema ESCURO o veu e BRANCO (luz por cima da superficie).
+ * > Num tema CLARO ele e PRETO (sombra por cima)."***
+ *
+ * ***E o `--text` e declarado SEMPRE*** — *o `hazy` nao o definia, herdava o
+ * BRANCO do `:root`, e o texto sumia. **A licao esta escrita la, e estes nao a
+ * repetem.***
+ * ======================================================================== */
+
+/* --- OCEAN: azul profundo, e o mais proximo do Spotify ------------------- */
+/* *E escuro, e o `--base` e um azul de agua funda — frio, e nao cinzento.* */
+html[data-theme="ocean"] {
+  --black: #04121c;
+  --base: #08202f;
+  --raised: #0d2b3d;
+  --highlight: #143a52;
+  --soft: #1a4a66;
+  --line: #1f5a7d;
+  --text: #eaf6ff;
+  --subtext: #a8cbdd;
+  --muted: #7fa3b8;
+  --veu: rgb(120 200 255 / .09);
+  --veu-forte: rgb(120 200 255 / .17);
+  --veu-suave: rgb(120 200 255 / .04);
+  --icone-fraco: rgb(200 235 255 / .72);
+  --texto-suave: rgb(200 235 255 / .74);
+}
+
+/* --- WINE: vinho, quente e saturado ------------------------------------- */
+/* *E escuro e quente: o mesmo lado do retrobllur, e mais saturado.* */
+html[data-theme="wine"] {
+  --black: #180610;
+  --base: #2a0d1c;
+  --raised: #3a1428;
+  --highlight: #4d1c36;
+  --soft: #5f2545;
+  --line: #782f57;
+  --text: #fdeef5;
+  --subtext: #e0b3c9;
+  --muted: #b98aa1;
+  --veu: rgb(255 170 210 / .10);
+  --veu-forte: rgb(255 170 210 / .18);
+  --veu-suave: rgb(255 170 210 / .05);
+  --icone-fraco: rgb(255 220 235 / .72);
+  --texto-suave: rgb(255 220 235 / .74);
+}
+
+/* --- PAPER: papel quente, para ler de dia ------------------------------- */
+/* ===========================================================================
+ * ***CLARO, e quente*** — *o `hazy` e um claro FRIO (cinza-azulado).*
+ *
+ * *Este e um bege de papel envelhecido, e foi feito para ler.*
+ * ======================================================================== */
+html[data-theme="paper"] {
+  --black: #ddd5c6;
+  --base: #eae3d6;
+  --raised: #f6f1e6;
+  --highlight: #fffdf8;
+  --soft: #fffdf8;
+  --line: #c9bfab;
+  --text: #1f1a12;
+  --subtext: #3d3526;
+  --muted: #6b6152;
+  /* **O veu e PRETO** - *num tema claro, a luz seria invisivel.* */
+  --veu: rgb(60 45 20 / .05);
+  --veu-forte: rgb(60 45 20 / .11);
+  --veu-suave: rgb(60 45 20 / .03);
+  --icone-fraco: rgb(40 30 10 / .62);
+  --texto-suave: rgb(40 30 10 / .68);
+}
+
+/* --- MINT: verde-agua, claro e limpo ------------------------------------ */
+/* ***CLARO, e frio*** - *o par do `paper` no outro lado da roda.* */
+html[data-theme="mint"] {
+  --black: #d2e5e0;
+  --base: #e3efeb;
+  --raised: #f1f8f6;
+  --highlight: #ffffff;
+  --soft: #ffffff;
+  --line: #b4cec7;
+  --text: #10221e;
+  --subtext: #2c4a43;
+  --muted: #5a7a72;
+  --veu: rgb(0 60 45 / .05);
+  --veu-forte: rgb(0 60 45 / .10);
+  --veu-suave: rgb(0 60 45 / .03);
+  --icone-fraco: rgb(10 50 40 / .62);
+  --texto-suave: rgb(10 50 40 / .68);
+}

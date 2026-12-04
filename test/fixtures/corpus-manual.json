@@ -1,0 +1,51 @@
+{
+  "_leia": "Corpus MANUAL: cada caso e uma correcao feita por uma pessoa no dialogo 'Escolher gravacao'. A referencia vem de FORA do resolvedor — e o oposto do corpus de regressao, que e gerado do codigo.",
+  "origem": "backup exportado pelo app (library-backup.mjs)",
+  "geradoDe": "backup-teste.json",
+  "rules": [
+    "A referencia veio do USUARIO, e nao do resolvedor.",
+    "Nenhum peso do ranking foi ajustado para caber nestes casos.",
+    "Um caso aqui significa: para ESTE pedido, o usuario disse que a certa e ESTA."
+  ],
+  "totalCasos": 2,
+  "references": [
+    {
+      "kind": "manual-do-usuario",
+      "note": "Correcao feita pelo usuario no dialogo 'Escolher gravacao'.",
+      "pedido": {
+        "idDoResultado": "audius:GRNrX6Qj",
+        "fonteDoResultado": "audius",
+        "title": "BLINDING LIGHTS",
+        "artist": "X",
+        "isrc": "",
+        "durationSeconds": 200
+      },
+      "reference": "J7p4bzqLvCw",
+      "expect": "top1",
+      "escolhida": {
+        "name": "Blinding Lights",
+        "creator": "The Weeknd",
+        "durationSeconds": 200
+      }
+    },
+    {
+      "kind": "manual-do-usuario",
+      "note": "Correcao feita pelo usuario no dialogo 'Escolher gravacao'.",
+      "pedido": {
+        "idDoResultado": "deezer:123",
+        "fonteDoResultado": "deezer",
+        "title": "Hello",
+        "artist": "Adele",
+        "isrc": "GBBKS1500214",
+        "durationSeconds": 295
+      },
+      "reference": "YQHsXMglC9A",
+      "expect": "top1",
+      "escolhida": {
+        "name": "Hello",
+        "creator": "Adele",
+        "durationSeconds": 295
+      }
+    }
+  ]
+}

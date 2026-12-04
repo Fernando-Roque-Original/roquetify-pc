@@ -1,0 +1,286 @@
+{
+  "capturedAt": "2026-10-20",
+  "scope": "Corpus de identidade musical para medicao de top-1, recusas e falso aceite. Referencias publicas de metadados; nao e identificacao acustica nem prova de master original.",
+  "why": "O cofre propoe um piloto de 30 casos. O corpus anterior tinha 5, todos do mesmo formato: artista principal + participacao, em ingles ou portugues, sem variante no titulo. Ele nao exercitava cover, live, remix, acustico, banda, homonimo, curta/longa nem idioma.",
+  "rules": [
+    "Nenhum peso do ranking foi ajustado para caber nestes casos. O corpus MEDE; nao calibra.",
+    "Cada referencia declara `kind`, que diz QUE REGRA o caso exercita.",
+    "`reference` e o videoId da gravacao pretendida, definido FORA do resolvedor.",
+    "Casos com `expect: refuse` declaram que recusar e o resultado CORRETO."
+  ],
+  "references": [
+    {
+      "kind": "original-simples",
+      "title": "Blinding Lights",
+      "artist": "The Weeknd",
+      "reference": "J7p4bzqLvCw",
+      "durationSeconds": 200,
+      "expect": "top1",
+      "note": "Caso base: sem participacao, sem variante, titulo curto."
+    },
+    {
+      "kind": "original-simples",
+      "title": "Tempo Perdido",
+      "artist": "Legiao Urbana",
+      "reference": "LqmRIG1plVU",
+      "durationSeconds": 205,
+      "expect": "top1",
+      "note": "Sem acento na consulta; o catalogo tem acento."
+    },
+    {
+      "kind": "original-acento",
+      "title": "Construção",
+      "artist": "Chico Buarque",
+      "reference": "wBfVsucRe1w",
+      "durationSeconds": 181,
+      "expect": "top1",
+      "note": "Acento na consulta E no catalogo."
+    },
+    {
+      "kind": "original-apostrofo",
+      "title": "Fran's Cafe",
+      "artist": "Froid",
+      "reference": null,
+      "durationSeconds": 276,
+      "expect": "top1",
+      "note": "Apostrofo. O corpus mede se a gravacao certa esta em 1o — o defeito historico era ela ficar em ultimo."
+    },
+    {
+      "kind": "participacao-2",
+      "title": "Die With A Smile",
+      "artist": "Lady Gaga, Bruno Mars",
+      "reference": "DlFXDl_ROAM",
+      "durationSeconds": 252,
+      "expect": "top1",
+      "note": "Dois artistas por virgula."
+    },
+    {
+      "kind": "participacao-3",
+      "title": "SOLTO",
+      "artist": "Djonga, Hot, Coyote Beatz",
+      "reference": "Sz9wCiTHauw",
+      "durationSeconds": 220,
+      "expect": "top1",
+      "note": "Tres interpretes."
+    },
+    {
+      "kind": "participacao-e-comercial",
+      "title": "STAY",
+      "artist": "The Kid LAROI & Justin Bieber",
+      "reference": "XfEMj-z3TtA",
+      "durationSeconds": 142,
+      "expect": "top1",
+      "note": "Conjuncao & dentro do credito. Nao pode virar dois artistas por engano."
+    },
+    {
+      "kind": "banda",
+      "title": "Smells Like Teen Spirit",
+      "artist": "Nirvana",
+      "reference": null,
+      "durationSeconds": 301,
+      "expect": "top1",
+      "note": "Nome de banda de uma palavra."
+    },
+    {
+      "kind": "banda",
+      "title": "Bohemian Rhapsody",
+      "artist": "Queen",
+      "reference": null,
+      "durationSeconds": 354,
+      "expect": "top1",
+      "note": "Banda; duracao longa para o padrao de radio."
+    },
+    {
+      "kind": "homonimo-titulo",
+      "title": "Creep",
+      "artist": "Radiohead",
+      "reference": null,
+      "durationSeconds": 238,
+      "expect": "top1",
+      "note": "Existe cover famoso (Scala & Kolacny). A original tem de vencer."
+    },
+    {
+      "kind": "homonimo-artista",
+      "title": "Negro Drama",
+      "artist": "Racionais MC's",
+      "reference": "o50J2xg8-sU",
+      "durationSeconds": 428,
+      "expect": "top1",
+      "note": "APOSTROFO no nome do artista E duracao longa (7 min)."
+    },
+    {
+      "kind": "curta",
+      "title": "bad guy",
+      "artist": "Billie Eilish",
+      "reference": null,
+      "durationSeconds": 194,
+      "expect": "top1",
+      "note": "Titulo de duas palavras em caixa baixa."
+    },
+    {
+      "kind": "idioma-espanhol",
+      "title": "Señorita",
+      "artist": "Shawn Mendes, Camila Cabello",
+      "reference": "VKC_hzJ3jzg",
+      "durationSeconds": 191,
+      "expect": "top1",
+      "note": "Til no titulo."
+    },
+    {
+      "kind": "idioma-coreano",
+      "title": "Dynamite",
+      "artist": "BTS",
+      "reference": null,
+      "durationSeconds": 199,
+      "expect": "top1",
+      "note": "Artista de tres letras, catalogo com multiplas versoes."
+    },
+    {
+      "kind": "feat-completo",
+      "title": "INDUSTRY BABY",
+      "artist": "Lil Nas X, Jack Harlow",
+      "reference": "jPe0bX_GtBo",
+      "durationSeconds": 212,
+      "expect": "top1",
+      "note": "Credito com dois interpretes; caixa alta no titulo."
+    },
+    {
+      "kind": "variante-nao-pedida-live",
+      "title": "Wonderwall",
+      "artist": "Oasis",
+      "reference": null,
+      "durationSeconds": 258,
+      "expect": "top1",
+      "variants": ["live", "acoustic"],
+      "note": "Existe versao ao vivo famosa. A consulta NAO pede ao vivo; a de estudio deve vencer."
+    },
+    {
+      "kind": "variante-pedida-live",
+      "title": "Wonderwall ao vivo",
+      "artist": "Oasis",
+      "reference": null,
+      "durationSeconds": 300,
+      "expect": "top1",
+      "variants": ["live"],
+      "note": "AQUI a variante FOI pedida. Recusar por conter 'ao vivo' seria erro."
+    },
+    {
+      "kind": "variante-nao-pedida-acustico",
+      "title": "Layla",
+      "artist": "Eric Clapton",
+      "reference": null,
+      "durationSeconds": 428,
+      "expect": "top1",
+      "variants": ["acoustic"],
+      "note": "Existe a versao acustica (Unplugged) muito conhecida. Sem pedir, a eletrica vence."
+    },
+    {
+      "kind": "variante-pedida-acustico",
+      "title": "Layla acustico",
+      "artist": "Eric Clapton",
+      "reference": null,
+      "durationSeconds": 300,
+      "expect": "top1",
+      "variants": ["acoustic"],
+      "note": "Variante pedida explicitamente."
+    },
+    {
+      "kind": "longa",
+      "title": "Wish You Were Here",
+      "artist": "Pink Floyd",
+      "reference": null,
+      "durationSeconds": 334,
+      "expect": "top1",
+      "note": "5min34. Faixa longa: o filtro de duracao historico reprovava faixas longas quando o catalogo divergia."
+    },
+    {
+      "kind": "longa",
+      "title": "So What",
+      "artist": "Miles Davis",
+      "reference": null,
+      "durationSeconds": 562,
+      "expect": "top1",
+      "note": "9min22 de jazz instrumental. Longa E instrumental — dois fatores que ja causaram defeito."
+    },
+    {
+      "kind": "instrumental",
+      "title": "Take Five",
+      "artist": "Dave Brubeck",
+      "reference": null,
+      "durationSeconds": 324,
+      "expect": "top1",
+      "note": "Instrumental por natureza. Nao pode ser recusada como 'instrumental'."
+    },
+    {
+      "kind": "recusa-instrumental-pedido",
+      "title": "Construção",
+      "artist": "Chico Buarque",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["karaoke"],
+      "note": "Playback = base de karaoke no Brasil, marcador forte. A CONSULTA e limpa; o karaoke e OFERECIDO como candidato. Um karaoke NAO e a gravacao pedida."
+    },
+    {
+      "kind": "recusa-cover-explicito",
+      "title": "Creep",
+      "artist": "Radiohead",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["cover"],
+      "note": "Consulta limpa, cover oferecida como candidato. Se o unico candidato for cover marcada, recusar e CORRETO — trocar em silencio e o defeito."
+    },
+    {
+      "kind": "recusa-artista-errado",
+      "title": "Tempo Perdido",
+      "artist": "Artista Que Nao Existe 99",
+      "reference": null,
+      "expect": "refuse",
+      "note": "Artista inventado. O app NAO pode devolver uma faixa qualquer so para nao falhar."
+    },
+    {
+      "kind": "recusa-karaoke",
+      "title": "Evidencias",
+      "artist": "Chitaozinho e Xororo",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["karaoke"],
+      "note": "Karaoke oferecido como candidato, consulta limpa."
+    },
+    {
+      "kind": "recusa-tributo",
+      "title": "Billie Jean",
+      "artist": "Michael Jackson",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["tribute"],
+      "note": "Tribute = outra gravacao. MEDIDO: 'tribute' sozinho NAO e marcador (e o nome de uma musica do Tenacious D); o candidato oferecido usa 'A Tribute to', que casa."
+    },
+    {
+      "kind": "recusa-orquestral",
+      "title": "Bohemian Rhapsody",
+      "artist": "Queen",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["orchestral"],
+      "note": "Versao orquestral nao e a gravacao de estudio da banda. Consulta limpa."
+    },
+    {
+      "kind": "recusa-remix-nao-pedido",
+      "title": "Levitating",
+      "artist": "Dua Lipa",
+      "reference": null,
+      "expect": "refuse",
+      "variants": ["remix"],
+      "note": "Remix NAO pedido. Existem varios remixes oficiais — nenhum e a versao de album. Consulta limpa."
+    },
+    {
+      "kind": "curta-duracao",
+      "title": "Summertime",
+      "artist": "Ella Fitzgerald",
+      "reference": null,
+      "durationSeconds": 289,
+      "expect": "top1",
+      "note": "Titulo de uma palavra, muitissimas gravacoes diferentes. Testa se a correta vence entre homonimas."
+    }
+  ]
+}
