@@ -331,8 +331,11 @@ export function criarVisualizador({
   let nBanda = BANDAS;
   /** O inicio da contagem, para a fase do `squiggle`. *Uma volta por minuto.* */
   const nascimento = agora();
+  /** Quando a pagina/Activity vai para segundo plano (Android onStop / document.hidden), o rAF pausa a 0 FPS. */
+  let paginaOculta = Boolean(globalThis.document?.hidden);
 
   function deveRodar() {
+    if (paginaOculta) return false;
     const pref = p();
     return Boolean(pref.ligado)
       && efeitosPermitidos(pref)
@@ -903,22 +906,57 @@ export function criarVisualizador({
     ...(cancelar ? { cancelar } : {}),
   });
 
+  function sincronizar() {
+    if (deveRodar()) {
+      const pref = p();
+      if (analise && analise.bandas !== nBanda) analise = null;
+      garantirAnalise();
+      laco.comecar();
+    } else {
+      laco.parar();
+      // **Ao parar, ele ZERA** — *para nao voltar com as barras do quadro antigo.*
+      analise?.zerar();
+    }
+  }
+
+  function definirOculta(oculta) {
+    const proximo = Boolean(oculta);
+    if (proximo === paginaOculta) return;
+    paginaOculta = proximo;
+    sincronizar();
+  }
+
+  const aoVisibilidadeNativa = (ev) => {
+    definirOculta(Boolean(ev?.detail?.oculta));
+  };
+  const aoVisibilidadeDocumento = () => {
+    definirOculta(Boolean(globalThis.document?.hidden));
+  };
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("roquetify:visibilidade", aoVisibilidadeNativa);
+  }
+  if (typeof globalThis.document?.addEventListener === "function") {
+    globalThis.document.addEventListener("visibilitychange", aoVisibilidadeDocumento);
+  }
+
+  function destruir() {
+    laco.parar();
+    analise?.zerar();
+    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+      window.removeEventListener("roquetify:visibilidade", aoVisibilidadeNativa);
+    }
+    if (typeof globalThis.document?.removeEventListener === "function") {
+      globalThis.document.removeEventListener("visibilitychange", aoVisibilidadeDocumento);
+    }
+  }
+
   return {
     /** **Chame quando a preferencia, a visibilidade ou a reproducao mudarem.** */
-    sincronizar() {
-      if (deveRodar()) {
-        const pref = p();
-        if (analise && analise.bandas !== nBanda) analise = null;
-        garantirAnalise();
-        laco.comecar();
-      } else {
-        laco.parar();
-        // **Ao parar, ele ZERA** — *para nao voltar com as barras do quadro antigo.*
-        analise?.zerar();
-      }
-    },
+    sincronizar,
     umQuadro,
     parar: () => laco.parar(),
+    destruir,
     estaRodando: () => laco.estaRodando(),
     /** *Para o teste: troca o numero de bandas.* */
     comBandas(n) { nBanda = n; analise = null; return nBanda; },

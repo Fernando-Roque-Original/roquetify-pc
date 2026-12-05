@@ -71,7 +71,7 @@ function validateOptions(options) {
       throw failure("A credencial tem quebra de linha — verifique como ela foi montada.", "INVALID_CREDENTIAL", 400);
     }
   }
-  if (provider === "youtube" && !options.apiKey?.trim()) throw failure("Configure uma chave da YouTube Data API para importar esta playlist.", "API_KEY_REQUIRED", 400);
+  if (provider === "youtube" && !options.apiKey?.trim() && !options.accessToken?.trim()) throw failure("Configure uma chave da YouTube Data API ou conecte sua conta do YouTube para importar esta playlist.", "API_KEY_REQUIRED", 400);
   if (provider === "spotify" && !options.accessToken?.trim() && options.publicPreview !== true) throw failure("Autorize o Spotify para importar esta playlist.", "ACCESS_TOKEN_REQUIRED", 401);
 }
 
@@ -698,7 +698,9 @@ export async function fetchPlaylistImport(options = {}, fetchImpl = globalThis.f
     }
   }
   const headers = { accept: "application/json" };
-  if (provider === "spotify") headers.authorization = `Bearer ${options.accessToken.trim()}`;
+  if (provider === "spotify" || (provider === "youtube" && options.accessToken?.trim())) {
+    headers.authorization = `Bearer ${options.accessToken.trim()}`;
+  }
   const visited = new Set(), tracks = [], warnings = [];
   let pages = 0, total, consistentSource = true;
 
@@ -780,15 +782,16 @@ export async function fetchPlaylistImport(options = {}, fetchImpl = globalThis.f
   }
   let name = `Playlist ${LABELS[provider]}`;
   if (provider === "youtube") {
+    const youtubeKey = options.accessToken?.trim() ? "" : options.apiKey.trim();
     const base = new URL("https://www.googleapis.com/youtube/v3/playlists");
-    base.search = new URLSearchParams({ part: "snippet", id, key: options.apiKey.trim() });
+    base.search = new URLSearchParams({ part: "snippet", id, ...(youtubeKey ? { key: youtubeKey } : {}) });
     const metadata = await request(base);
     if (!metadata.items?.[0]) throw failure("Playlist não encontrada ou não pública.", "PLAYLIST_NOT_FOUND", 404);
     name = metadata.items[0].snippet?.title ?? name;
     let token = "";
     do {
       const url = new URL("https://www.googleapis.com/youtube/v3/playlistItems");
-      url.search = new URLSearchParams({ part: "snippet,contentDetails,status", playlistId: id, maxResults: "50", key: options.apiKey.trim(), ...(token ? { pageToken: token } : {}) });
+      url.search = new URLSearchParams({ part: "snippet,contentDetails,status", playlistId: id, maxResults: "50", ...(youtubeKey ? { key: youtubeKey } : {}), ...(token ? { pageToken: token } : {}) });
       const data = await page(url, (data) => data.items);
       if (data.nextPageToken != null && typeof data.nextPageToken !== 'string') consistentSource = false;
       token = typeof data.nextPageToken === "string" ? data.nextPageToken : "";

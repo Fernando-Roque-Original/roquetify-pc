@@ -42,6 +42,9 @@
 
 /** O que pode receber foco dentro da vitrine. */
 const FOCAVEIS = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const ICONE_PADRAO = "./icons/roquetify.svg";
+const DURACAO_BROWSING_MS = 2500;
+const JANELA_SCROLL_PROGRAMATICO_MS = 600;
 
 /**
  * Monta a vitrine.
@@ -62,6 +65,9 @@ const FOCAVEIS = 'button, [href], input, select, textarea, [tabindex]:not([tabin
  * @param {(item: object) => void} opcoes.tocar
  * @param {() => HTMLElement|null} opcoes.fonteDaLetra  o `#lyrics-content`
  * @param {() => string} [opcoes.nomeDaFonte]
+ * @param {() => void} [opcoes.garantirLetra]
+ * @param {(imgEl: HTMLElement, item: object, opcoes?: object) => void} [opcoes.aplicarArte]
+ * @param {(item: object) => string} [opcoes.obterCapa]
  */
 // ===========================================================================
 // O `(6)` DO OPERADOR — «esse botao era para aparecer SOMENTE dentro da vitrine»
@@ -113,9 +119,11 @@ function marcarOVitrineAberto(aberta) {
   if (corpo) corpo.dataset.vitrine = aberta ? "aberta" : "fechada";
 }
 
-export function criarVitrine(opcoes) {  const {
+export function criarVitrine(opcoes) {
+  const {
     raiz, botao, fechar, capa, fundo, titulo, artista, fonte, letra, fila,
     faixaAtual, proximas, tocar, fonteDaLetra, nomeDaFonte, garantirLetra,
+    tentarLetra, aplicarArte, obterCapa,
   } = opcoes;
 
   if (!raiz || !botao) throw new Error("A vitrine precisa da raiz e do botao.");
@@ -123,6 +131,89 @@ export function criarVitrine(opcoes) {  const {
   let aberta = false;
   /** Quem tinha o foco antes de abrir — para devolver a ele. */
   let focoAnterior = null;
+  let navegandoLetra = false;
+  let temporizadorNavegacao = 0;
+  let ultimoScrollProgramatico = 0;
+
+  function srcDe(imgEl) {
+    return imgEl?.getAttribute?.("src") ?? imgEl?.src ?? "";
+  }
+
+  function resolverCapaDoItem(item, irmas = []) {
+    if (!item) return "";
+    if (typeof obterCapa === "function") {
+      const viaCb = obterCapa(item);
+      if (typeof viaCb === "string" && viaCb.trim() && !viaCb.endsWith("roquetify.svg")) {
+        return viaCb;
+      }
+    }
+    if (item.artworkUrl) return item.artworkUrl;
+    const igual = (Array.isArray(irmas) ? irmas : []).find(
+      (x) => x?.artworkUrl && x.name === item.name && x.creator === item.creator
+    );
+    return igual?.artworkUrl || "";
+  }
+
+  function criarGuardaDeErroDeImagem(imgEl, { esconder = false, diferido = false } = {}) {
+    return () => {
+      const aplicar = (srcAntes) => {
+        const srcAtual = srcDe(imgEl);
+        if (diferido && srcAtual && srcAtual !== srcAntes) return;
+        if (esconder) {
+          if (imgEl.style) imgEl.style.opacity = "0";
+          imgEl.hidden = true;
+          imgEl.removeAttribute?.("src");
+          return;
+        }
+        if (!srcAtual || !srcAtual.endsWith("roquetify.svg")) {
+          imgEl.src = ICONE_PADRAO;
+        }
+      };
+      const srcAntes = srcDe(imgEl);
+      if (diferido) {
+        Promise.resolve().then(() => aplicar(srcAntes));
+      } else {
+        aplicar(srcAntes);
+      }
+    };
+  }
+
+  const agendarQuadro = (fn) => {
+    if (typeof globalThis.requestAnimationFrame === "function") {
+      globalThis.requestAnimationFrame(fn);
+    } else {
+      fn();
+    }
+  };
+
+  function aoCarregarFundo() {
+    if (!fundo) return;
+    const srcAtual = srcDe(fundo);
+    if (!srcAtual || srcAtual.endsWith("roquetify.svg") || srcAtual.startsWith("data:image/svg+xml")) {
+      if (fundo.style) fundo.style.opacity = "0";
+      fundo.hidden = true;
+      return;
+    }
+    fundo.hidden = false;
+    agendarQuadro(() => {
+      if (fundo.style) fundo.style.opacity = "1";
+    });
+  }
+
+  const aoErroNoFundo = fundo && typeof aplicarArte !== "function"
+    ? criarGuardaDeErroDeImagem(fundo, { esconder: true, diferido: false })
+    : null;
+  const aoErroNaCapa = capa && typeof aplicarArte !== "function"
+    ? criarGuardaDeErroDeImagem(capa, { esconder: false, diferido: false })
+    : null;
+
+  if (fundo && typeof fundo.addEventListener === "function") {
+    fundo.addEventListener("load", aoCarregarFundo);
+    if (aoErroNoFundo) fundo.addEventListener("error", aoErroNoFundo);
+  }
+  if (capa && aoErroNaCapa && typeof capa.addEventListener === "function") {
+    capa.addEventListener("error", aoErroNaCapa);
+  }
 
   // =========================================================================
   // O FUNDO — as duas camadas
@@ -152,7 +243,7 @@ export function criarVitrine(opcoes) {  const {
    */
   function pintarFundo(item) {
     if (!fundo) return;
-    const capa64 = item?.artworkUrl;
+    const capa64 = resolverCapaDoItem(item, proximas?.() ?? []);
     // A cor da fonte entra como variavel — o CSS usa no gradiente.
     const cor = typeof item?.tone === "string" && /^#[0-9a-f]{3,8}$/i.test(item.tone)
       ? item.tone
@@ -160,38 +251,111 @@ export function criarVitrine(opcoes) {  const {
     if (cor) raiz.style.setProperty("--vitrine-tom", cor);
     else raiz.style.removeProperty("--vitrine-tom");
 
-    if (!capa64) {
+    if (!item || (!capa64 && typeof aplicarArte !== "function")) {
       if (trocaDeCapaAgendada) clearTimeout(trocaDeCapaAgendada);
       trocaDeCapaAgendada = 0;
-      fundo.removeAttribute("src");
+      fundo.removeAttribute?.("src");
       fundo.hidden = true;
       return;
     }
     // *Ja' esta' esta capa: nao ha nada para cruzar.*
-    if (fundo.src === capa64 && !fundo.hidden) return;
+    const srcAtualFundo = srcDe(fundo);
+    if (capa64 && srcAtualFundo === capa64 && !fundo.hidden) return;
     if (trocaDeCapaAgendada) clearTimeout(trocaDeCapaAgendada);
-    // *1. apaga (o CSS leva 900ms a chegar a `opacity: 0`)*
-    fundo.style.opacity = "0";
-    // *2. no fim do fade-out, troca a imagem e deixa o CSS acender de novo*
-    trocaDeCapaAgendada = setTimeout(() => {
+    const aplicarFundo = () => {
       trocaDeCapaAgendada = 0;
-      fundo.src = capa64;
       fundo.alt = "";
+      if (typeof aplicarArte === "function") {
+        fundo.hidden = !capa64;
+        aplicarArte(fundo, item, {
+          papel: "fundo",
+          urlInicial: capa64,
+          manterElemento: true,
+          esconderNoErro: true,
+          fallback: "",
+        });
+        if (capa64) {
+          fundo.hidden = false;
+          agendarQuadro(() => { if (fundo.style) fundo.style.opacity = "1"; });
+        }
+        return;
+      }
+      fundo.src = capa64;
       fundo.hidden = false;
       // *`rAF` para garantir que o browser pinta o `opacity: 0` antes de subir.*
-      requestAnimationFrame(() => { fundo.style.opacity = "1"; });
-    }, 900);
+      agendarQuadro(() => { if (fundo.style) fundo.style.opacity = "1"; });
+    };
+    // *Primeira abertura (sem capa anterior): aplica de imediato sem <img> vazio.*
+    if (!srcAtualFundo || fundo.hidden) {
+      if (fundo.style) fundo.style.opacity = "0";
+      aplicarFundo();
+      return;
+    }
+    // *1. apaga (o CSS leva 900ms a chegar a `opacity: 0`)*
+    if (fundo.style) fundo.style.opacity = "0";
+    // *2. no fim do fade-out, troca a imagem e deixa o CSS acender de novo*
+    trocaDeCapaAgendada = setTimeout(aplicarFundo, 900);
   }
 
   // =========================================================================
-  // A LETRA — a MESMA que o painel ja renderizou
+  // A LETRA — a MESMA que o painel ja renderizou (Cinema Flow Lyrics)
   // =========================================================================
   // **Nao buscamos de novo.** Copiamos os `<p class="lyrics-line">` do painel,
   // com os ouvintes de clique junto: clicar numa linha continua pulando para
   // aquele trecho, igual ao painel.
   //
   // A sincronia usa a classe `is-active`, que o `syncLyrics` do app ja troca
-  // **no elemento do painel**. Entao a vitrine precisa espelhar a cada troca.
+  // **no elemento do painel**. Entao a vitrine precisa espelhar a cada troca,
+  // marcando tambem `data-distancia` (0..3) para a hierarquia optica.
+  function aplicarDistanciasNaLetra(linhas) {
+    if (!linhas || !linhas.length) return -1;
+    let idxAtiva = -1;
+    for (let i = 0; i < linhas.length; i += 1) {
+      if (linhas[i].classList?.contains?.("is-active")) {
+        idxAtiva = i;
+        break;
+      }
+    }
+    for (let i = 0; i < linhas.length; i += 1) {
+      const el = linhas[i];
+      if (!el?.dataset) continue;
+      if (idxAtiva >= 0) {
+        el.dataset.distancia = String(Math.min(3, Math.abs(i - idxAtiva)));
+      } else {
+        delete el.dataset.distancia;
+      }
+    }
+    return idxAtiva;
+  }
+
+  function limparNavegacaoLetra() {
+    if (temporizadorNavegacao) {
+      clearTimeout(temporizadorNavegacao);
+      temporizadorNavegacao = 0;
+    }
+    navegandoLetra = false;
+    letra?.classList?.remove?.("is-browsing");
+  }
+
+  function marcarNavegandoLetra() {
+    if (!letra) return;
+    navegandoLetra = true;
+    letra.classList?.add?.("is-browsing");
+    if (temporizadorNavegacao) clearTimeout(temporizadorNavegacao);
+    temporizadorNavegacao = setTimeout(limparNavegacaoLetra, DURACAO_BROWSING_MS);
+  }
+
+  function aoRolarLetra() {
+    if (Date.now() - ultimoScrollProgramatico < JANELA_SCROLL_PROGRAMATICO_MS) return;
+    marcarNavegandoLetra();
+  }
+
+  if (letra && typeof letra.addEventListener === "function") {
+    letra.addEventListener("wheel", marcarNavegandoLetra, { passive: true });
+    letra.addEventListener("touchstart", marcarNavegandoLetra, { passive: true });
+    letra.addEventListener("scroll", aoRolarLetra, { passive: true });
+  }
+
   function copiarLetra() {
     if (!letra) return;
     const origem = fonteDaLetra?.();
@@ -203,24 +367,55 @@ export function criarVitrine(opcoes) {  const {
     const linhas = [...origem.querySelectorAll(".lyrics-line")];
 
     if (!linhas.length) {
-      let vazio = letra.querySelector(".lyrics-status");
-      if (!vazio) {
-        vazio = document.createElement("p");
-        vazio.className = "lyrics-status";
-        letra.replaceChildren(vazio);
+      if (letra.dataset) letra.dataset.estado = "status";
+      const textoStatus = (status?.textContent || "").trim() || "Escolha uma faixa para procurar a letra.";
+      const cartao = document.createElement("div");
+      cartao.className = "vitrine-letra-vazia";
+      const vazio = document.createElement("p");
+      vazio.className = "lyrics-status";
+      vazio.textContent = textoStatus;
+      cartao.append(vazio);
+
+      const item = faixaAtual?.() ?? null;
+      const procurando = /procurando/i.test(textoStatus);
+      const desligada = /desligada/i.test(textoStatus);
+      if (item && !item.isLive && !procurando && (typeof tentarLetra === "function" || typeof garantirLetra === "function")) {
+        const acao = document.createElement("button");
+        acao.type = "button";
+        acao.className = "text-button vitrine-letra-acao";
+        acao.textContent = desligada ? "Ativar e buscar letra" : "Tentar buscar letra";
+        acao.addEventListener("click", () => {
+          if (typeof tentarLetra === "function") tentarLetra({ reativar: desligada });
+          else garantirLetra?.();
+        });
+        cartao.append(acao);
       }
-      vazio.textContent = status?.textContent ?? "Escolha uma faixa para procurar a letra.";
+      letra.replaceChildren(cartao);
       return;
     }
 
+    if (letra.dataset) letra.dataset.estado = "sincronizada";
     const clones = linhas.map((linha) => {
       const p = document.createElement("p");
-      p.className = linha.className; // preserva `is-active` se ja houver
-      p.textContent = linha.textContent;
+      p.className = linha.className; // preserva `is-active` e `lyrics-interludio`
+      const palavras = typeof linha.querySelectorAll === "function"
+        ? [...linha.querySelectorAll(".lyrics-word")]
+        : [];
+      if (palavras.length > 0) {
+        for (const w of palavras) {
+          const span = document.createElement("span");
+          span.className = w.className;
+          span.textContent = w.textContent;
+          p.append(span);
+        }
+      } else {
+        p.textContent = linha.textContent;
+      }
       // O clique pula para o trecho, como no painel.
       p.addEventListener("click", () => linha.click());
       return p;
     });
+    aplicarDistanciasNaLetra(clones);
     letra.replaceChildren(...clones);
   }
 
@@ -236,54 +431,163 @@ export function criarVitrine(opcoes) {  const {
       copiarLetra();
       return;
     }
+    let linhaAtiva = null;
+    let origemAtiva = null;
     for (let i = 0; i < origemLinhas.length; i += 1) {
       const ativa = origemLinhas[i].classList.contains("is-active");
       minhas[i].classList.toggle("is-active", ativa);
       if (ativa) {
-        // `scrollIntoView` com `smooth` e o que faz a letra ACOMPANHAR.
-        const semMovimento = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-        minhas[i].scrollIntoView({ block: "center", behavior: semMovimento ? "auto" : "smooth" });
+        linhaAtiva = minhas[i];
+        origemAtiva = origemLinhas[i];
       }
+    }
+    if (linhaAtiva && origemAtiva && typeof origemAtiva.querySelectorAll === "function") {
+      const wOrig = origemAtiva.querySelectorAll(".lyrics-word");
+      const wAlvo = linhaAtiva.querySelectorAll(".lyrics-word");
+      const totalW = Math.min(wOrig.length, wAlvo.length);
+      for (let j = 0; j < totalW; j += 1) {
+        wAlvo[j].classList.toggle("is-cantada", wOrig[j].classList.contains("is-cantada"));
+        wAlvo[j].classList.toggle("is-atual", wOrig[j].classList.contains("is-atual"));
+      }
+    }
+    aplicarDistanciasNaLetra(minhas);
+    if (linhaAtiva && !navegandoLetra) {
+      // `scrollIntoView` com `smooth` e o que faz a letra ACOMPANHAR.
+      const semMovimento = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      ultimoScrollProgramatico = Date.now();
+      linhaAtiva.scrollIntoView?.({ block: "center", behavior: semMovimento ? "auto" : "smooth" });
     }
   }
 
   // =========================================================================
-  // A FILA
+  // A FILA — navegacao somente pelas setas <> (sem sequestro da roda do mouse)
   // =========================================================================
+  const filaWrap = raiz?.querySelector?.("#vitrine-fila-wrap") ?? fila?.parentElement ?? null;
+  const btnFilaPrev = raiz?.querySelector?.("#vtr-fila-prev") ?? null;
+  const btnFilaNext = raiz?.querySelector?.("#vtr-fila-next") ?? null;
+  let observadorDaFila = null;
+
+  function atualizarSetasDaFila() {
+    if (!fila) return;
+    const scrollW = Number(fila.scrollWidth) || 0;
+    const clientW = Number(fila.clientWidth) || 0;
+    const maxScroll = Math.max(0, scrollW - clientW);
+    const semRolagem = maxScroll <= 4;
+    filaWrap?.classList?.toggle?.("sem-rolagem", semRolagem);
+    const left = Number(fila.scrollLeft) || 0;
+    const noInicio = semRolagem || left <= 2;
+    const noFim = semRolagem || left >= maxScroll - 2;
+    if (btnFilaPrev) {
+      btnFilaPrev.disabled = noInicio;
+      btnFilaPrev.classList?.toggle?.("is-limite", noInicio);
+    }
+    if (btnFilaNext) {
+      btnFilaNext.disabled = noFim;
+      btnFilaNext.classList?.toggle?.("is-limite", noFim);
+    }
+  }
+
+  function rolarFilaPor(sinal) {
+    if (!fila) return;
+    const passo = Math.max(240, Math.round((Number(fila.clientWidth) || 520) * 0.58));
+    const semMovimento = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (typeof fila.scrollBy === "function") {
+      fila.scrollBy({ left: sinal * passo, behavior: semMovimento ? "auto" : "smooth" });
+    } else {
+      fila.scrollLeft = Math.max(0, (Number(fila.scrollLeft) || 0) + sinal * passo);
+    }
+    atualizarSetasDaFila();
+  }
+
+  const aoClicarFilaPrev = () => rolarFilaPor(-1);
+  const aoClicarFilaNext = () => rolarFilaPor(1);
+
+  btnFilaPrev?.addEventListener?.("click", aoClicarFilaPrev);
+  btnFilaNext?.addEventListener?.("click", aoClicarFilaNext);
+  fila?.addEventListener?.("scroll", atualizarSetasDaFila, { passive: true });
+  if (fila && typeof globalThis.ResizeObserver === "function") {
+    observadorDaFila = new globalThis.ResizeObserver(() => atualizarSetasDaFila());
+    observadorDaFila.observe(fila);
+  }
+
+  function mesmaFaixaNaFila(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    if (a.entryId && b.entryId) return a.entryId === b.entryId && a.id === b.id;
+    if (a.id && b.id && a.id === b.id) return true;
+    if (a.streamUrl && b.streamUrl && a.streamUrl === b.streamUrl) return true;
+    return false;
+  }
+
   function montarFila() {
     if (!fila) return;
     const itens = proximas?.() ?? [];
+    const atual = faixaAtual?.() ?? null;
     if (!itens.length) {
       const vazio = document.createElement("p");
       vazio.className = "vitrine-faixa";
       vazio.textContent = "A fila está vazia.";
       vazio.style.cursor = "default";
       fila.replaceChildren(vazio);
+      atualizarSetasDaFila();
       return;
     }
+    let botaoAtivo = null;
     fila.replaceChildren(...itens.map((item) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "vitrine-faixa";
-      b.setAttribute("aria-label", `Tocar ${item.name} de ${item.creator}`);
+      const ehAtual = mesmaFaixaNaFila(item, atual);
+      b.className = ehAtual ? "vitrine-faixa is-atual" : "vitrine-faixa";
+      if (ehAtual) {
+        b.setAttribute("aria-current", "true");
+        botaoAtivo = b;
+      }
+      b.setAttribute("aria-label", ehAtual
+        ? `Tocando agora: ${item.name} de ${item.creator}`
+        : `Tocar ${item.name} de ${item.creator}`);
       const img = document.createElement("img");
-      // 2026-10-27 - A MINIATURA DA FILA TAMBEM HERDA A ARTE.
-      // A capa da vitrine ja herdava a arte de uma faixa IGUAL (mesmo nome e
-      // artista); a fila continuava a mostrar o icone na mesma entrada.
-      // MEDIDO: 24 faixas, 23 com arte, e a unica sem arte era a que tocava.
-      const igualNaFila = itens.find((x) => x?.artworkUrl
-        && x.name === item.name && x.creator === item.creator);
-      img.src = item.artworkUrl || igualNaFila?.artworkUrl
-        || "./icons/roquetify.svg";
       img.alt = "";
+      // 2026-10-27 - A MINIATURA DA FILA TAMBEM HERDA A ARTE.
+      const urlCapa = resolverCapaDoItem(item, itens);
+      if (typeof aplicarArte === "function") {
+        aplicarArte(img, item, {
+          papel: "fila",
+          urlInicial: urlCapa,
+          manterElemento: true,
+        });
+      } else {
+        img.addEventListener?.(
+          "error",
+          criarGuardaDeErroDeImagem(img, { esconder: false, diferido: false })
+        );
+        img.src = urlCapa || ICONE_PADRAO;
+      }
       const nome = document.createElement("strong");
-      nome.textContent = item.name;
+      if (ehAtual) {
+        const eqInd = document.createElement("span");
+        eqInd.className = "indicador-tocando";
+        eqInd.setAttribute("aria-hidden", "true");
+        for (let k = 0; k < 4; k += 1) eqInd.append(document.createElement("i"));
+        const txt = document.createElement("span");
+        txt.textContent = item.name;
+        nome.append(eqInd, txt);
+      } else {
+        nome.textContent = item.name;
+      }
       const quem = document.createElement("span");
       quem.textContent = item.creator;
       b.append(img, nome, quem);
       b.addEventListener("click", () => tocar?.(item));
       return b;
     }));
+    agendarQuadro(() => {
+      if (botaoAtivo && typeof fila.scrollTo === "function" && typeof botaoAtivo.offsetLeft === "number") {
+        const alvo = Math.max(0, botaoAtivo.offsetLeft - Math.max(0, ((fila.clientWidth || 0) - (botaoAtivo.offsetWidth || 0)) / 2));
+        const semMovimento = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        fila.scrollTo({ left: alvo, behavior: semMovimento ? "auto" : "smooth" });
+      }
+      atualizarSetasDaFila();
+    });
   }
 
   // =========================================================================
@@ -298,29 +602,20 @@ export function criarVitrine(opcoes) {  const {
       fonte.textContent = item && nome ? nome : "";
     }
     if (capa) {
-      // =====================================================================
-      // 2026-10-27 - A CAPA QUE FALTA HERDA A DE UMA FAIXA IGUAL
-      // =====================================================================
-      // *MEDIDO (a-faixa-atual-tem-capa.mjs): a fila tinha 24 faixas, 23 com
-      // arte, e a unica sem arte era a «Eu» que estava a tocar.*
-      //
-      //     [arte]  Eu  https://cdn-images.dzcdn.net/images/cover/4df1597...
-      //     [SEM ]  Eu  ./icons/roquetify.svg      <- a que tocava
-      //
-      // ***Sao DUAS entradas do catalogo com o mesmo nome — e a que tocou e a
-      // que nao tem artworkUrl.***
-      //
-      // *E o app.js JA faz isto em dois sitios (L3722 e L3976):*
-      // lista.artworkUrl || faixas.find((f) => f?.artworkUrl)?.artworkUrl.
-      // *Faltava aqui.*
-      //
-      // *A procura e pelo NOME e ARTISTA — *a mesma faixa, nao uma parecida.*
-      // =====================================================================
+      // 2026-10-27 - A CAPA QUE FALTA HERDA A DE UMA FAIXA IGUAL ou usa obterCapa/aplicarArte.
       const irmas = proximas?.() ?? [];
-      const igual = irmas.find((f) => f?.artworkUrl
-        && f.name === item?.name && f.creator === item?.creator);
-      capa.src = item?.artworkUrl || igual?.artworkUrl || "./icons/roquetify.svg";
+      const urlCapa = resolverCapaDoItem(item, irmas);
       capa.alt = item ? `Capa de ${item.name}` : "";
+      if (typeof aplicarArte === "function" && item) {
+        aplicarArte(capa, item, {
+          papel: "capa",
+          urlInicial: urlCapa,
+          manterElemento: true,
+          fallback: ICONE_PADRAO,
+        });
+      } else {
+        capa.src = urlCapa || ICONE_PADRAO;
+      }
     }
     pintarFundo(item);
     copiarLetra();
@@ -360,12 +655,22 @@ export function criarVitrine(opcoes) {  const {
     botao.setAttribute("aria-expanded", "true");
     botao.setAttribute("aria-pressed", "true");
     marcarOVitrineAberto(true);
+    agendarQuadro(() => atualizarSetasDaFila());
     fechar?.focus?.();
   }
 
   function fecharVitrine() {
     if (!aberta) return;
     aberta = false;
+    if (trocaDeCapaAgendada) {
+      clearTimeout(trocaDeCapaAgendada);
+      trocaDeCapaAgendada = 0;
+    }
+    limparNavegacaoLetra();
+    const estudio = raiz?.querySelector?.("#vtr-estudio-card");
+    if (estudio && !estudio.hidden) {
+      raiz.querySelector("#vtr-estudio-toggle")?.click?.();
+    }
     raiz.hidden = true;
     botao.setAttribute("aria-expanded", "false");
     botao.setAttribute("aria-pressed", "false");
@@ -440,28 +745,13 @@ export function criarVitrine(opcoes) {  const {
     if (!aberta) return;
 
     if (evento.key === "Escape") {
-      // -----------------------------------------------------------------
-      // 2026-10-25 — O `Esc` fecha o PAINEL antes de fechar a vitrine
-      // -----------------------------------------------------------------
-      // ***O operador:*** *«aquela guia aberta ali em baixo deveria abrir
-      // somente se apertassemos algum botao (ou atalho)».*
-      //
-      // **E ao testar o atalho `A`, MEDIDO:** *com o painel «Ajustar» aberto,
-      // um `Esc` fechava **a vitrine inteira** — `{vitrineAberta: false,
-      // painelAberto: false}` — *em vez de fechar o painel e deixar a vitrine.*
-      //
-      // ***A causa esta' aqui:*** *este `aoTeclar` corre no `document` e fecha a
-      // vitrine sem perguntar nada. O handler do `app.js` (`L8215`) tem a
-      // intencao certa, mas **este ganha** — e a ordem de registo nao e' obvia
-      // para quem le.*
-      //
-      // > ***"Quem sabe que existe um painel aberto e' a VITRINE — o painel
-      // > vive DENTRO dela. Logo e' ela que tem de perguntar primeiro."***
-      //
-      // **A delegacao e' pelo BOTAO** (`#vtr-visual-painel`), que e' o dono do
-      // `hidden` e do `aria-expanded` (`qol-ui.mjs:540-553`) — *uma regra, uma
-      // porta, como o `#1383` deste ficheiro ja' pede.*
-      // -----------------------------------------------------------------
+      if (globalThis.document?.querySelector?.("dialog[open]")) return;
+      const estudio = raiz?.querySelector?.("#vtr-estudio-card");
+      if (estudio && !estudio.hidden) {
+        evento.preventDefault();
+        raiz.querySelector("#vtr-estudio-toggle")?.click?.();
+        return;
+      }
       const painel = raiz?.querySelector("#vtr-visual-ajustes");
       if (painel && !painel.hidden) {
         evento.preventDefault();
@@ -529,10 +819,33 @@ export function criarVitrine(opcoes) {  const {
     abrir,
     fechar: fecharVitrine,
     atualizar,
+    atualizarFila: montarFila,
     espelharLinhaAtiva,
     mostrarLetra,
     estaAberta: () => aberta,
-    /** So para teste: solta o ouvinte de teclado. */
-    desmontar: () => globalThis.document?.removeEventListener("keydown", aoTeclar),
+    /** Solta todos os ouvintes e temporizadores da vitrine. */
+    desmontar: () => {
+      if (trocaDeCapaAgendada) {
+        clearTimeout(trocaDeCapaAgendada);
+        trocaDeCapaAgendada = 0;
+      }
+      limparNavegacaoLetra();
+      globalThis.document?.removeEventListener("keydown", aoTeclar);
+      letra?.removeEventListener?.("wheel", marcarNavegandoLetra);
+      letra?.removeEventListener?.("touchstart", marcarNavegandoLetra);
+      letra?.removeEventListener?.("scroll", aoRolarLetra);
+      fila?.removeEventListener?.("scroll", atualizarSetasDaFila);
+      btnFilaPrev?.removeEventListener?.("click", aoClicarFilaPrev);
+      btnFilaNext?.removeEventListener?.("click", aoClicarFilaNext);
+      observadorDaFila?.disconnect?.();
+      observadorDaFila = null;
+      if (fundo) {
+        fundo.removeEventListener?.("load", aoCarregarFundo);
+        if (aoErroNoFundo) fundo.removeEventListener?.("error", aoErroNoFundo);
+      }
+      if (capa && aoErroNaCapa) {
+        capa.removeEventListener?.("error", aoErroNaCapa);
+      }
+    },
   };
 }

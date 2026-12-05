@@ -44,7 +44,8 @@
   const TEMAS = Object.freeze([
     "dark", "black", "midnight", "soft",
     "fluent", "galaxy", "hazy", "retroblur",
-    "ocean", "wine", "paper", "mint"
+    "ocean", "wine", "paper", "mint",
+    "catppuccin", "dracula", "amethyst", "nord"
   ]);
 
   function rgb(hex) {

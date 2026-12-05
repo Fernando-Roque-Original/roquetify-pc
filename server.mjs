@@ -2,7 +2,9 @@
 // servir o `icons/roquetify.svg`: *o `createReadStream` funciona, *mas o SVG tem
 // `479` bytes *e um stream para meio kB e' mais maquinaria do que o problema.
 import { createReadStream, readFileSync, statSync } from "node:fs";
+import { mkdir, open, unlink } from "node:fs/promises";
 import { createServer } from "node:http";
+import { homedir } from "node:os";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -44,7 +46,16 @@ import { fetchPlaylistImport } from "./src/playlist-import-providers.mjs";
 import { relatorioDeFontes } from "./src/fontes-candidatas.mjs?v=76";
 import { normalizeImportCompleteness } from "./src/playlist-import.mjs?v=70";
 import { createSpotifyAuth } from "./src/spotify-auth.mjs";
+import { createYouTubeAuth } from "./src/youtube-auth.mjs";
 import { createRecordingCandidates, recordingDurationMatches, recordingIdentityMatches } from "./src/recording-candidates.mjs";
+import { limparTituloParaFingerprint, limparArtistaParaFingerprint, normalizarCanonico } from "./src/track-fingerprint.mjs";
+import {
+  normalizarTextoMusical,
+  limparTituloCanonica,
+  ehProvavelUploaderHandle,
+  deduplicarGravacoesEquivalentes,
+  intercalarRadioDoArtista
+} from "./src/fila-inteligente.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
@@ -953,22 +964,174 @@ function comPrevia(item) {
   };
 }
 
-async function deezerArtistRadio(id, limit, signal) {
-  const deezer = async (path) => {
-    const payload = await requestJson(`https://api.deezer.com/${path}`, signal);
+function escolherHitDeezerPorFaixa(hits, alvoTrackNorm, duracaoAlvo = 0, artistaPreferidoNorm = "") {
+  if (!Array.isArray(hits) || !hits.length || !alvoTrackNorm) return null;
+  const exatos = hits.filter((hit) => {
+    const artistId = String(hit?.artist?.id ?? "").trim();
+    if (!/^\d+$/.test(artistId)) return false;
+    return normalizarTextoMusical(limparTituloCanonica(hit?.title ?? "")) === alvoTrackNorm;
+  });
+  if (!exatos.length) return null;
+
+  const durEsperada = Number(duracaoAlvo) || 0;
+  const distancia = (hit) => {
+    const d = Number(hit?.duration) || 0;
+    return durEsperada > 0 && d > 0 ? Math.abs(d - durEsperada) : Infinity;
+  };
+  const dentroJanela = (hit) => durEsperada > 0 && distancia(hit) <= 15;
+  const casaArtista = (hit) => {
+    if (!artistaPreferidoNorm) return false;
+    const cand = normalizarTextoMusical(hit?.artist?.name ?? "");
+    return Boolean(cand && (cand === artistaPreferidoNorm || cand.includes(artistaPreferidoNorm) || artistaPreferidoNorm.includes(cand)));
+  };
+
+  return [...exatos].sort((a, b) => {
+    if (durEsperada > 0) {
+      const janDiff = Number(dentroJanela(b)) - Number(dentroJanela(a));
+      if (janDiff !== 0) return janDiff;
+    }
+    if (artistaPreferidoNorm) {
+      const artDiff = Number(casaArtista(b)) - Number(casaArtista(a));
+      if (artDiff !== 0) return artDiff;
+    }
+    const rankDiff = (Number(b?.rank) || 0) - (Number(a?.rank) || 0);
+    if (rankDiff !== 0) return rankDiff;
+    return distancia(a) - distancia(b);
+  })[0] ?? null;
+}
+
+async function deezerArtistRadio(artistNameOrId, optionsOrLimit = {}, legacySignal = undefined) {
+  const chamadaLegada = typeof optionsOrLimit === "number";
+  const textoEntrada = String(artistNameOrId ?? "").trim();
+  const opcoes = chamadaLegada
+    ? {
+        artistId: /^\d+$/.test(textoEntrada) ? textoEntrada : "",
+        trackName: "",
+        duration: 0,
+        limit: optionsOrLimit,
+        signal: legacySignal
+      }
+    : {
+        artistId: String(optionsOrLimit?.artistId ?? "").trim(),
+        trackName: String(optionsOrLimit?.trackName ?? "").trim(),
+        duration: Math.max(0, Math.round(Number(optionsOrLimit?.duration) || 0)),
+        limit: Number(optionsOrLimit?.limit) || 20,
+        signal: optionsOrLimit?.signal ?? legacySignal
+      };
+
+  const artistName = chamadaLegada && /^\d+$/.test(textoEntrada) ? "" : textoEntrada;
+  const trackName = opcoes.trackName;
+  const duration = opcoes.duration;
+  const limit = Math.max(5, Math.min(40, Math.round(opcoes.limit) || 20));
+  const signal = opcoes.signal;
+
+  const deezer = async (pathOrUrl) => {
+    const endpoint = /^https?:\/\//i.test(pathOrUrl) ? pathOrUrl : `https://api.deezer.com/${pathOrUrl}`;
+    const payload = await requestJson(endpoint, signal);
     if (payload?.error) throw new Error(payload.error.message || "Deezer recusou a consulta");
     return payload;
   };
-  const artist = await deezer(`artist/${encodeURIComponent(id)}`);
-  const top = await deezer(`artist/${encodeURIComponent(id)}/top?limit=${Math.min(25, Math.max(5, limit))}`);
-  const seed = (top?.data ?? []).map(mapDeezerTrack).filter(Boolean);
-  const items = [...seed];
-  const related = (artist.nb_fan ? await deezer(`artist/${encodeURIComponent(id)}/related?limit=4`).catch(() => null) : null)?.data ?? [];
-  for (const relatedArtist of related.slice(0, 3)) {
-    const relatedTop = await deezer(`artist/${relatedArtist.id}/top?limit=5`).catch(() => null);
-    items.push(...(relatedTop?.data ?? []).map(mapDeezerTrack).filter(Boolean));
+
+  const idLimpo = String(opcoes.artistId ?? "").replace(/^deezer:/i, "").trim();
+  let resolvedId = /^\d+$/.test(idLimpo) ? idLimpo : "";
+  const artistaPareceUploader = Boolean(artistName && ehProvavelUploaderHandle(artistName));
+  let canonicalArtistName = artistName && !artistaPareceUploader ? artistName : "";
+
+  if (!resolvedId && trackName) {
+    const limpoTrack = limparTituloCanonica(trackName);
+    const alvoTrackNorm = normalizarTextoMusical(limpoTrack);
+    const artistaPreferidoNorm = artistaPareceUploader ? "" : normalizarTextoMusical(artistName);
+
+    if (limpoTrack && alvoTrackNorm) {
+      if (artistName && !artistaPareceUploader) {
+        const qComArtista = `track:"${limpoTrack}" artist:"${artistName}"`;
+        const buscaComArtista = await deezer(
+          `https://api.deezer.com/search?q=${encodeURIComponent(qComArtista)}&limit=10`
+        ).catch(() => null);
+        const hitComArtista = escolherHitDeezerPorFaixa(
+          buscaComArtista?.data,
+          alvoTrackNorm,
+          duration,
+          artistaPreferidoNorm
+        );
+        if (hitComArtista) {
+          resolvedId = String(hitComArtista.artist.id);
+          canonicalArtistName = String(hitComArtista.artist.name ?? artistName).trim();
+        }
+      }
+
+      if (!resolvedId) {
+        const buscaPorTitulo = await deezer(
+          `https://api.deezer.com/search?q=${encodeURIComponent(limpoTrack)}&limit=15`
+        ).catch(() => null);
+        const hitPorTitulo = escolherHitDeezerPorFaixa(
+          buscaPorTitulo?.data,
+          alvoTrackNorm,
+          duration,
+          artistaPreferidoNorm
+        );
+        if (hitPorTitulo) {
+          resolvedId = String(hitPorTitulo.artist.id);
+          canonicalArtistName = String(hitPorTitulo.artist.name ?? canonicalArtistName).trim();
+        }
+      }
+    }
   }
-  return { items: deduplicate(items).slice(0, Math.max(5, limit)), related: related.map(mapDeezerArtist).filter(Boolean) };
+
+  if (!resolvedId && artistName && !artistaPareceUploader) {
+    const buscaArtista = await deezer(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=10`
+    );
+    const candidatos = (buscaArtista?.data ?? []).filter((a) => a && /^\d+$/.test(String(a.id ?? "")));
+    const alvoArtistaNorm = normalizarTextoMusical(artistName);
+    const exatos = candidatos
+      .filter((a) => normalizarTextoMusical(a.name ?? "") === alvoArtistaNorm)
+      .sort((a, b) => (Number(b.nb_fan) || 0) - (Number(a.nb_fan) || 0));
+    const escolhido = exatos[0] ?? candidatos[0] ?? null;
+    if (escolhido) {
+      resolvedId = String(escolhido.id);
+      canonicalArtistName = String(escolhido.name ?? artistName).trim();
+    }
+  }
+
+  if (!resolvedId) {
+    return { items: [], related: [], resolvedArtist: null };
+  }
+
+  const [topPayload, relatedPayload] = await Promise.all([
+    deezer(`https://api.deezer.com/artist/${encodeURIComponent(resolvedId)}/top?limit=15`),
+    deezer(`https://api.deezer.com/artist/${encodeURIComponent(resolvedId)}/related?limit=6`).catch(() => ({ data: [] }))
+  ]);
+
+  const faixasSemente = (topPayload?.data ?? []).map(mapDeezerTrack).filter(Boolean);
+  const relatedRaw = (relatedPayload?.data ?? []).filter((a) => a && /^\d+$/.test(String(a.id ?? "")));
+
+  const gruposRelacionados = await Promise.all(
+    relatedRaw.slice(0, 5).map(async (rel) => {
+      const relTop = await deezer(
+        `https://api.deezer.com/artist/${encodeURIComponent(String(rel.id))}/top?limit=6`
+      ).catch(() => null);
+      return (relTop?.data ?? []).map(mapDeezerTrack).filter(Boolean);
+    })
+  );
+
+  if (!canonicalArtistName && faixasSemente[0]?.creator) {
+    canonicalArtistName = faixasSemente[0].creator;
+  }
+
+  const items = intercalarRadioDoArtista({
+    faixasSemente,
+    gruposRelacionados,
+    sementeTitulo: trackName,
+    sementeArtista: canonicalArtistName || artistName,
+    limite: limit
+  });
+
+  return {
+    items,
+    related: relatedRaw.map(mapDeezerArtist).filter(Boolean),
+    resolvedArtist: { id: resolvedId, name: canonicalArtistName || artistName }
+  };
 }
 
 async function deezerCollection(type, id, controller, response) {
@@ -2153,6 +2316,224 @@ async function serveYouTubeAudio(videoId, request, response, signal, preferirMp4
 }
 
 /**
+ * Baixa a faixa do YouTube Music (preferindo container MP4/AAC -> .m4a) para
+ * `~/Downloads/Roquetify/` sem sobrescrever arquivos existentes.
+ *
+ * Em ambientes onde o filesystem de `Downloads` e restrito (ex.: Scoped Storage
+ * no Android sob `libnode.so`), captura o erro de disco e responde JSON 500
+ * sem derrubar o servidor.
+ */
+async function downloadParaFicheiro(url, request, response) {
+  const videoId = String(url.searchParams.get("videoId") ?? url.searchParams.get("id") ?? "").trim();
+  const titulo = String(url.searchParams.get("titulo") ?? url.searchParams.get("title") ?? "").trim();
+  const artista = String(url.searchParams.get("artista") ?? url.searchParams.get("artist") ?? "").trim();
+  const album = String(url.searchParams.get("album") ?? "").trim();
+  const extFinal = "m4a";
+
+  if (!isVideoId(videoId)) {
+    return sendJson(response, 400, { ok: false, erro: "videoId inválido ou ausente." });
+  }
+
+  const limparParte = (valor) => String(valor ?? "")
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\.\.+/g, ".")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+|\.+$/g, "");
+
+  const artistaLimpo = limparParte(artista);
+  const tituloLimpo = limparParte(titulo);
+  const baseBruta = artistaLimpo && tituloLimpo
+    ? `${artistaLimpo} - ${tituloLimpo}`
+    : (tituloLimpo || artistaLimpo || videoId);
+  const baseSegura = (baseBruta.slice(0, 80).trim().replace(/\.+$/g, "") || videoId);
+
+  const controller = new AbortController();
+  const disconnected = () => { if (!response.writableEnded) controller.abort(); };
+  response.once("close", disconnected);
+
+  let caminhoCriado = null;
+  let handleArquivo = null;
+  try {
+    const key = `ytmusic-audio:m4a:${videoId}`;
+    let resolved = cachedYouTubeAudio(key);
+    if (!resolved) {
+      try {
+        resolved = await resolveYouTubeAudio(
+          videoId,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+          true
+        );
+      } catch (erroResolve) {
+        if (controller.signal.aborted) return undefined;
+        return sendJson(response, 502, {
+          ok: false,
+          erro: `Não foi possível resolver o áudio (${String(erroResolve?.message ?? erroResolve).slice(0, 80)}).`
+        });
+      }
+      if (controller.signal.aborted) return undefined;
+      if (!resolved) {
+        return sendJson(response, 502, { ok: false, erro: "Nenhum áudio disponível para esta faixa." });
+      }
+      remember(key, resolved);
+    }
+
+    const dirDownloads = join(homedir(), "Downloads", "Roquetify");
+    try {
+      await mkdir(dirDownloads, { recursive: true });
+    } catch (erroDir) {
+      return sendJson(response, 500, {
+        ok: false,
+        erro: `Não foi possível preparar a pasta de downloads (${erroDir?.code || erroDir?.message || "EACCES"}).`
+      });
+    }
+
+    let fileName = `${baseSegura}.${extFinal}`;
+    for (let tentativa = 1; tentativa <= 999; tentativa += 1) {
+      const candidatoNome = tentativa === 1 ? `${baseSegura}.${extFinal}` : `${baseSegura} (${tentativa}).${extFinal}`;
+      const candidatoCaminho = join(dirDownloads, candidatoNome);
+      try {
+        handleArquivo = await open(candidatoCaminho, "wx");
+        fileName = candidatoNome;
+        caminhoCriado = candidatoCaminho;
+        break;
+      } catch (erroOpen) {
+        if (erroOpen?.code === "EEXIST") continue;
+        return sendJson(response, 500, {
+          ok: false,
+          erro: `Não foi possível criar o ficheiro de download (${erroOpen?.code || erroOpen?.message || "EACCES"}).`
+        });
+      }
+    }
+    if (!handleArquivo || !caminhoCriado) {
+      return sendJson(response, 500, { ok: false, erro: "Muitos arquivos com o mesmo nome na pasta de downloads." });
+    }
+
+    const MAX_CHUNKS = 400;
+    const MAX_BYTES = 150 * 1024 * 1024;
+    const CHUNK_BYTES = 2 * 1024 * 1024;
+    let totalEsperado = Number(resolved.contentLength) || 0;
+    let offset = 0;
+    let renovado = false;
+
+    for (let bloco = 0; bloco < MAX_CHUNKS; bloco += 1) {
+      if (controller.signal.aborted) {
+        throw Object.assign(new Error("Download cancelado pelo cliente."), { code: "ABORT_ERR" });
+      }
+      const fim = totalEsperado > 0
+        ? Math.min(offset + CHUNK_BYTES - 1, totalEsperado - 1)
+        : offset + CHUNK_BYTES - 1;
+      const rangeHeader = `bytes=${offset}-${fim}`;
+
+      let upstream = await fetch(resolved.url, {
+        headers: {
+          Range: rangeHeader,
+          ...(resolved.userAgent ? { "user-agent": resolved.userAgent } : {})
+        },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)])
+      });
+
+      if ([401, 403, 410].includes(upstream.status) && !renovado) {
+        renovado = true;
+        try { await upstream.body?.cancel(); } catch (erroCancel) { void erroCancel; }
+        esquece(key);
+        resolved = await resolveYouTubeAudio(
+          videoId,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+          true
+        );
+        if (!resolved) {
+          throw new Error("Não foi possível renovar a URL do áudio.");
+        }
+        remember(key, resolved);
+        if (!totalEsperado && Number(resolved.contentLength) > 0) {
+          totalEsperado = Number(resolved.contentLength);
+        }
+        upstream = await fetch(resolved.url, {
+          headers: {
+            Range: rangeHeader,
+            ...(resolved.userAgent ? { "user-agent": resolved.userAgent } : {})
+          },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)])
+        });
+      }
+
+      if (!upstream.ok && upstream.status !== 206) {
+        try { await upstream.body?.cancel(); } catch (erroCancel) { void erroCancel; }
+        if (upstream.status === 416 && offset > 0) break;
+        throw new Error(`A fonte respondeu HTTP ${upstream.status}.`);
+      }
+
+      const contentRange = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(upstream.headers.get("content-range") ?? "");
+      if (contentRange && contentRange[3] !== "*") {
+        const anunciado = Number(contentRange[3]);
+        if (Number.isSafeInteger(anunciado) && anunciado > 0) totalEsperado = anunciado;
+      }
+      if (totalEsperado > MAX_BYTES) {
+        try { await upstream.body?.cancel(); } catch (erroCancel) { void erroCancel; }
+        throw new Error("O arquivo excede o limite de 150 MB.");
+      }
+
+      const dados = new Uint8Array(await upstream.arrayBuffer());
+      if (dados.byteLength === 0) break;
+      if (offset + dados.byteLength > MAX_BYTES) {
+        throw new Error("O arquivo excede o limite de 150 MB.");
+      }
+      await handleArquivo.write(dados, 0, dados.byteLength, offset);
+      offset += dados.byteLength;
+
+      if (upstream.status === 200) break;
+      if (totalEsperado > 0 && offset >= totalEsperado) break;
+      if (dados.byteLength < (fim - (offset - dados.byteLength) + 1) && !totalEsperado) break;
+    }
+
+    if (offset <= 0) {
+      throw new Error("A fonte entregou um áudio vazio.");
+    }
+
+    await handleArquivo.close();
+    handleArquivo = null;
+    const caminhoFinal = caminhoCriado;
+    caminhoCriado = null;
+
+    return sendJson(response, 200, {
+      ok: true,
+      caminho: caminhoFinal,
+      nome: fileName,
+      titulo: titulo || resolved.title || baseSegura,
+      artista: artista || resolved.author || "",
+      album,
+      formato: extFinal,
+      bytes: offset,
+    });
+  } catch (erroDownload) {
+    if (handleArquivo) {
+      try { await handleArquivo.close(); } catch (erroClose) { void erroClose; }
+      handleArquivo = null;
+    }
+    if (caminhoCriado) {
+      try { await unlink(caminhoCriado); } catch (erroUnlink) { void erroUnlink; }
+      caminhoCriado = null;
+    }
+    if (controller.signal.aborted || response.writableEnded) return undefined;
+    const status = erroDownload?.code === "EACCES" || erroDownload?.code === "EROFS" || erroDownload?.code === "ENOSPC"
+      ? 500
+      : 502;
+    return sendJson(response, status, {
+      ok: false,
+      erro: String(erroDownload?.message ?? erroDownload).slice(0, 160),
+    });
+  } finally {
+    response.removeListener("close", disconnected);
+    controller.abort();
+    if (handleArquivo) {
+      try { await handleArquivo.close(); } catch (erroCloseFinal) { void erroCloseFinal; }
+    }
+  }
+}
+
+/**
  * Serve uma faixa do SoundCloud costurando os segmentos HLS num arquivo só.
  *
  * O SoundCloud não oferece mais `progressive`: o áudio vem em ~22 a 37
@@ -3272,8 +3653,10 @@ async function searchMusic(url, request, response) {
     // busca "anitta envolver" mostrava 4 artistas e 1 album antes da
     // primeira faixa, e a gravacao oficial nao aparecia na tela. Ver o
     // comentario de PESO_DE_CATEGORIA em src/rank.mjs.
-    let items = ranquear(query, successful.flatMap((provider) => provider.items), escopos, category)
-      .filter((item) => category === "all" || item.type === category)
+    let items = deduplicarGravacoesEquivalentes(
+      ranquear(query, successful.flatMap((provider) => provider.items), escopos, category)
+        .filter((item) => category === "all" || item.type === category)
+    )
       // ======================================================================
       // UMA AMOSTRA NAO ANUNCIA A DURACAO DA GRAVACAO QUE ELA CORTA
       // ======================================================================
@@ -3749,6 +4132,48 @@ export function escolherCandidatoLrcLib(lista, { trackName = "", artistName = ""
   return melhor;
 }
 
+/**
+ * Seleciona candidato de `/api/search?track_name=...` (sem artist_name) exigindo
+ * casamento exato do título canônico normalizado e janela de duração (<= 12s)
+ * quando `duration > 0` (ou >= 3 palavras quando `duration <= 0`).
+ * Prefere `syncedLyrics` sobre `plainLyrics`, e depois menor diferença de duração.
+ */
+export function escolherCandidatoLrcLibPorTitulo(lista, { trackName = "", duration = 0 } = {}) {
+  if (!Array.isArray(lista) || !lista.length) return null;
+  const alvoLimpo = limparTituloCanonica(trackName);
+  const alvoNorm = normalizarTextoMusical(alvoLimpo);
+  if (!alvoNorm) return null;
+
+  const palavrasAlvo = alvoNorm.split(" ").filter(Boolean);
+  const durEsperada = Number(duration) || 0;
+  if (durEsperada <= 0 && palavrasAlvo.length < 3) return null;
+
+  const elegiveis = [];
+  for (const cand of lista) {
+    if (!cand || typeof cand !== "object") continue;
+    const temSync = typeof cand.syncedLyrics === "string" && cand.syncedLyrics.trim().length > 0;
+    const temPlain = typeof cand.plainLyrics === "string" && cand.plainLyrics.trim().length > 0;
+    if (!temSync && !temPlain) continue;
+
+    const candNorm = normalizarTextoMusical(limparTituloCanonica(cand.trackName || cand.name || ""));
+    if (candNorm !== alvoNorm) continue;
+
+    const candDur = Number(cand.duration);
+    if (durEsperada > 0) {
+      if (!Number.isFinite(candDur) || candDur <= 0 || Math.abs(candDur - durEsperada) > 12) continue;
+    }
+
+    const diffDur = durEsperada > 0 && Number.isFinite(candDur) && candDur > 0
+      ? Math.abs(candDur - durEsperada)
+      : Infinity;
+    elegiveis.push({ cand, temSync, diffDur });
+  }
+
+  if (!elegiveis.length) return null;
+  elegiveis.sort((a, b) => Number(b.temSync) - Number(a.temSync) || a.diffDur - b.diffDur);
+  return elegiveis[0].cand;
+}
+
 async function fetchLrcLib(upstreamUrl, signal) {
   const headers = {
     accept: "application/json",
@@ -3827,6 +4252,7 @@ async function findLyrics(url, response) {
 
     // 3a tentativa: titulo sem sufixo de ao vivo (protegida por if (limpo))
     let limpoCache = null;
+    let artistaLimpoCache = artistName;
     if (!apiResponse.ok) {
       const limpo = tituloSemAoVivo(trackName);
       if (limpo) {
@@ -3838,6 +4264,27 @@ async function findLyrics(url, response) {
       }
     }
 
+    // 3b tentativa (Onda 5): limpeza de ruido de titulo/artista do YouTube
+    // (ex.: "Filipe Ret - Libertarios Nao Morrem (Clipe Oficial) [Prod. X]")
+    if (!apiResponse.ok && !sobrecarregado) {
+      let tituloBase = trackName;
+      const prefixoArtista = new RegExp(`^${artistName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—:|]\\s*`, "i");
+      if (prefixoArtista.test(tituloBase)) tituloBase = tituloBase.replace(prefixoArtista, "").trim();
+      const tituloFingerprint = limparTituloParaFingerprint(tituloBase).trim();
+      const artistaFingerprint = limparArtistaParaFingerprint(artistName).trim() || artistName;
+      const tituloNormalizado = tituloFingerprint || limpoCache || trackName;
+      if (
+        tituloNormalizado
+        && (tituloNormalizado.toLowerCase() !== (limpoCache ?? trackName).toLowerCase()
+            || artistaFingerprint.toLowerCase() !== artistName.toLowerCase())
+      ) {
+        limpoCache = tituloNormalizado;
+        artistaLimpoCache = artistaFingerprint;
+        apiResponse = await buscarSem(`track_name=${encodeURIComponent(tituloNormalizado)}&artist_name=${encodeURIComponent(artistaFingerprint)}`);
+        if (apiResponse.status === 503) sobrecarregado = true;
+      }
+    }
+
     // 4a tentativa: /api/search estruturado (sem `q`) SOMENTE em 404 — NUNCA apos 503
     let lyrics = null;
     if (apiResponse.ok) {
@@ -3845,13 +4292,34 @@ async function findLyrics(url, response) {
     } else if (apiResponse.status === 404 && !sobrecarregado) {
       const busca = new URL("https://lrclib.net/api/search");
       busca.searchParams.set("track_name", limpoCache ?? trackName);
-      busca.searchParams.set("artist_name", artistName);
+      busca.searchParams.set("artist_name", artistaLimpoCache);
       const searchResp = await fetchLrcLib(busca, controller.signal);
       if (searchResp.ok) {
         const lista = await searchResp.json().catch(() => []);
-        lyrics = escolherCandidatoLrcLib(lista, { trackName: limpoCache ?? trackName, artistName, duration });
+        lyrics = escolherCandidatoLrcLib(lista, { trackName: limpoCache ?? trackName, artistName: artistaLimpoCache, duration });
       } else if (searchResp.status === 503) {
         sobrecarregado = true;
+      }
+    }
+
+    // 4b tentativa (Onda 6): fallback por titulo canonico + duracao sem artist_name
+    // (recupera letras quando o artista veio como handle de uploader, ex.: "cj-musicbr").
+    if (!lyrics && !sobrecarregado && apiResponse.status === 404) {
+      const tituloCan = limparTituloCanonica(limpoCache ?? trackName);
+      const tituloCanNorm = normalizarTextoMusical(tituloCan);
+      const palavrasCan = tituloCanNorm ? tituloCanNorm.split(" ").filter(Boolean) : [];
+      const tituloSuficiente = palavrasCan.length >= 2 || tituloCanNorm.length >= 10;
+      if (tituloCan && tituloSuficiente && (duration > 0 || palavrasCan.length >= 3)) {
+        const respPorTitulo = await fetchLrcLib(
+          `https://lrclib.net/api/search?track_name=${encodeURIComponent(tituloCan)}`,
+          controller.signal
+        );
+        if (respPorTitulo.ok) {
+          const listaPorTitulo = await respPorTitulo.json().catch(() => []);
+          lyrics = escolherCandidatoLrcLibPorTitulo(listaPorTitulo, { trackName: tituloCan, duration });
+        } else if (respPorTitulo.status === 503) {
+          sobrecarregado = true;
+        }
       }
     }
 
@@ -3953,37 +4421,354 @@ async function relatedMusic(url, response) {
   // ===========================================================================
   const idBruto = String(url.searchParams.get("artistId") ?? "").trim();
   const bruto = String(url.searchParams.get("artist") ?? "").trim();
+  const trackName = String(url.searchParams.get("track") ?? url.searchParams.get("title") ?? "").trim().slice(0, 160);
+  const duration = Math.max(0, Math.round(Number(url.searchParams.get("duration")) || 0));
   const limit = Math.max(5, Math.min(40, Number(url.searchParams.get("limit")) || 20));
   // id puro continua aceito; qualquer outra coisa e tratada como nome.
   // `artistId=deezer:4633500` e `artist=4633500` produzem o mesmo id.
   const idDoParam = idBruto.replace(/^deezer:/i, "");
-  let id = /^\d+$/.test(idDoParam) ? idDoParam : (/^\d+$/.test(bruto) ? bruto : "");
-  if (!id && !bruto) return sendJson(response, 400, { error: "Informe o id ou o nome de um artista do Deezer." });
-  const key = `related:${id || "nome:" + bruto.toLowerCase()}:${limit}`;
+  const id = /^\d+$/.test(idDoParam) ? idDoParam : (/^\d+$/.test(bruto) ? bruto : "");
+  const artistName = /^\d+$/.test(bruto) ? "" : bruto;
+  if (!id && !artistName && !trackName) {
+    return sendJson(response, 400, { error: "Informe o id ou o nome de um artista do Deezer." });
+  }
+  const trackKey = normalizarTextoMusical(limparTituloCanonica(trackName));
+  const artistKey = normalizarTextoMusical(artistName);
+  const key = `related:${id || "nome:" + artistKey}:track:${trackKey}:dur:${duration}:${limit}`;
   const cached = cachedValue(key, 15 * 60 * 1000);
   if (cached) return sendJson(response, 200, cached);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    if (!id) {
-      // Nome -> id. A categoria "artists" devolve so artistas, e o primeiro
-      // candidato e o de maior relevancia para a Deezer (medido: para
-      // "Felipe e Rodrigo" devolve 172071177, o mesmo id que o teste direto
-      // contra `api.deezer.com/search/artist` devolveu).
-      const achados = await searchDeezer(bruto, "artists", 1, 0, controller.signal);
-      // `searchDeezer` devolve `{ items, nextOffset }` (`server.mjs:691`), NAO um
-      // array — o primeiro `achados.find(...)` deu `TypeError` e a rota
-      // respondeu 502. A forma da resposta foi lida, e nao suposta.
-      const artista = (achados?.items ?? []).find((x) => x && x.type === "artists" && x.remoteId);
-      if (!artista) return sendJson(response, 404, { error: "Nenhum artista encontrado para este nome." });
-      id = String(artista.remoteId).replace(/^deezer:/, "");
+    let radio = null;
+    let erroDeezer = null;
+    try {
+      radio = await deezerArtistRadio(artistName, {
+        artistId: id,
+        trackName,
+        duration,
+        limit,
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === "AbortError" || controller.signal.aborted) throw error;
+      erroDeezer = error;
     }
-    const radio = await deezerArtistRadio(id, limit, controller.signal);
-    if (!radio.items.length) return sendJson(response, 404, { error: "Nenhuma faixa pública encontrada para este artista." });
-    return sendJson(response, 200, remember(key, { items: radio.items, related: radio.related, provider: "Deezer · rádio do artista" }));
+
+    if (radio?.items?.length) {
+      return sendJson(
+        response,
+        200,
+        remember(key, {
+          items: radio.items,
+          related: radio.related,
+          provider: "Deezer · rádio do artista",
+          ...(radio.resolvedArtist ? { artist: radio.resolvedArtist } : {})
+        })
+      );
+    }
+
+    // Fallback: busca apenas pelo artista canônico (nunca pelas palavras soltas de `trackName`
+    // quando o artista é conhecido, evitando deriva lexical para outro gênero).
+    const artistaFallback = String(
+      radio?.resolvedArtist?.name
+      || (artistName && !ehProvavelUploaderHandle(artistName) ? artistName : "")
+    ).trim();
+
+    if (artistaFallback && !controller.signal.aborted) {
+      try {
+        const catalogo = await searchYouTubeMusicCatalog(artistaFallback, limit, 0, controller.signal);
+        const filtradas = (catalogo?.items ?? []).filter((item) => {
+          if (!item?.name) return false;
+          if (!trackKey) return true;
+          return normalizarTextoMusical(limparTituloCanonica(item.name)) !== trackKey;
+        });
+        const fallbackItems = deduplicarGravacoesEquivalentes(filtradas, { colapsarPorTitulo: true }).slice(0, limit);
+        if (fallbackItems.length) {
+          return sendJson(
+            response,
+            200,
+            remember(key, {
+              items: fallbackItems,
+              related: [],
+              provider: "YouTube Music · rádio do artista",
+              ...(radio?.resolvedArtist ? { artist: radio.resolvedArtist } : {})
+            })
+          );
+        }
+      } catch (erroFallback) {
+        if (!erroDeezer) erroDeezer = erroFallback;
+      }
+    }
+
+    if (erroDeezer) throw erroDeezer;
+    return sendJson(response, 404, { error: "Nenhuma faixa pública encontrada para este artista." });
   } catch (error) {
     return sendJson(response, 502, { error: error.name === "AbortError" ? "A rádio do artista demorou demais para carregar." : compactError(error) });
   } finally { clearTimeout(timer); }
+}
+
+const ARTWORK_CACHE_MAX = 512;
+const ARTIST_SIMILAR_CACHE_MAX = 256;
+const ENRICH_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const artworkCache = new Map();
+const artistSimilarCache = new Map();
+
+function lerCacheLru(mapa, chave, ttlMs = ENRICH_CACHE_TTL_MS) {
+  const entrada = mapa.get(chave);
+  if (!entrada) return null;
+  if (Date.now() - entrada.createdAt >= ttlMs) {
+    mapa.delete(chave);
+    return null;
+  }
+  mapa.delete(chave);
+  mapa.set(chave, entrada);
+  return entrada.value;
+}
+
+function gravarCacheLru(mapa, chave, value, maxItens) {
+  if (mapa.has(chave)) mapa.delete(chave);
+  while (mapa.size >= maxItens) {
+    const maisAntiga = mapa.keys().next();
+    if (maisAntiga.done) break;
+    mapa.delete(maisAntiga.value);
+  }
+  mapa.set(chave, { createdAt: Date.now(), value });
+  return value;
+}
+
+function ehUrlImagemPublica(u) {
+  if (typeof u !== "string") return false;
+  const s = u.trim();
+  if (!/^https?:\/\/\S+$/i.test(s)) return false;
+  // Hash MD5 vazio retornado pelo Deezer quando o album nao possui capa real.
+  if (/\/d41d8cd98f00b204e9800998ecf8427e\b/i.test(s)) return false;
+  return true;
+}
+
+function pontuarCandidatoDeCapa(candTitulo, candArtista, alvoTituloNorm, alvoArtistaNorm) {
+  const ct = normalizarCanonico(limparTituloParaFingerprint(candTitulo ?? ""));
+  const ca = normalizarCanonico(limparArtistaParaFingerprint(candArtista ?? ""));
+  let pontos = 0;
+
+  if (alvoTituloNorm && ct) {
+    if (ct === alvoTituloNorm) pontos += 60;
+    else if (ct.includes(alvoTituloNorm) || alvoTituloNorm.includes(ct)) pontos += 35;
+    else {
+      const tokensAlvo = alvoTituloNorm.split(" ").filter((t) => t.length > 1);
+      const tokensCand = new Set(ct.split(" ").filter((t) => t.length > 1));
+      const acertos = tokensAlvo.filter((t) => tokensCand.has(t)).length;
+      if (tokensAlvo.length && acertos > 0) pontos += Math.round((acertos / tokensAlvo.length) * 30);
+    }
+  }
+
+  if (alvoArtistaNorm && ca) {
+    if (ca === alvoArtistaNorm) pontos += 40;
+    else if (ca.includes(alvoArtistaNorm) || alvoArtistaNorm.includes(ca)) pontos += 25;
+    else {
+      const tokensAlvo = alvoArtistaNorm.split(" ").filter((t) => t.length > 1);
+      const tokensCand = new Set(ca.split(" ").filter((t) => t.length > 1));
+      const acertos = tokensAlvo.filter((t) => tokensCand.has(t)).length;
+      if (tokensAlvo.length && acertos > 0) pontos += Math.round((acertos / tokensAlvo.length) * 20);
+    }
+  }
+
+  return pontos;
+}
+
+function escolherMelhorCandidato(lista, extrairCampos, alvoTituloNorm, alvoArtistaNorm) {
+  if (!Array.isArray(lista) || !lista.length) return null;
+  let melhor = null;
+  let melhorScore = -1;
+  for (const item of lista) {
+    const campos = extrairCampos(item);
+    if (!campos?.artworkUrl) continue;
+    const score = pontuarCandidatoDeCapa(campos.title, campos.artist, alvoTituloNorm, alvoArtistaNorm);
+    if (score > melhorScore) {
+      melhorScore = score;
+      melhor = { ...campos, score };
+    }
+  }
+  if (!melhor) return null;
+  if (melhor.score > 0) return melhor;
+  return null;
+}
+
+async function buscarCapaNoDeezer(query, alvoTituloNorm, alvoArtistaNorm) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const upstream = new URL("https://api.deezer.com/search");
+    upstream.searchParams.set("q", query);
+    upstream.searchParams.set("limit", "5");
+    const payload = await requestJson(upstream, controller.signal);
+    if (payload?.error || !Array.isArray(payload?.data)) return { respondeu: true, resultado: null };
+    const melhor = escolherMelhorCandidato(
+      payload.data,
+      (track) => {
+        const cover = [track?.album?.cover_xl, track?.album?.cover_big, track?.album?.cover_medium]
+          .find(ehUrlImagemPublica) ?? "";
+        const artistImg = [track?.artist?.picture_xl, track?.artist?.picture_big, track?.artist?.picture_medium]
+          .find(ehUrlImagemPublica) ?? "";
+        return {
+          title: track?.title ?? "",
+          artist: track?.artist?.name ?? "",
+          artworkUrl: cover,
+          artistImageUrl: artistImg,
+        };
+      },
+      alvoTituloNorm,
+      alvoArtistaNorm,
+    );
+    return { respondeu: true, resultado: melhor };
+  } catch {
+    return { respondeu: false, resultado: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function buscarCapaNoItunes(query, alvoTituloNorm, alvoArtistaNorm) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const upstream = new URL("https://itunes.apple.com/search");
+    upstream.searchParams.set("term", query);
+    upstream.searchParams.set("media", "music");
+    upstream.searchParams.set("entity", "song");
+    upstream.searchParams.set("limit", "5");
+    const payload = await requestJson(upstream, controller.signal);
+    const results = Array.isArray(payload?.results) ? payload.results : [];
+    const melhor = escolherMelhorCandidato(
+      results,
+      (track) => {
+        const raw = String(track?.artworkUrl100 ?? track?.artworkUrl60 ?? "").trim();
+        const upgraded = raw
+          ? raw.replace(/\/\d+x\d+bb\.[a-z0-9]+$/i, "/1000x1000bb.jpg")
+          : "";
+        return {
+          title: track?.trackName ?? "",
+          artist: track?.artistName ?? "",
+          artworkUrl: ehUrlImagemPublica(upgraded) ? upgraded : "",
+          artistImageUrl: "",
+        };
+      },
+      alvoTituloNorm,
+      alvoArtistaNorm,
+    );
+    return { respondeu: true, resultado: melhor };
+  } catch {
+    return { respondeu: false, resultado: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function findArtwork(url, response) {
+  try {
+    const rawTitle = String(url.searchParams.get("title") ?? "").trim().slice(0, 160);
+    const rawArtist = String(url.searchParams.get("artist") ?? "").trim().slice(0, 160);
+    const tituloLimpo = limparTituloParaFingerprint(rawTitle);
+    const artistaLimpo = limparArtistaParaFingerprint(rawArtist);
+    const alvoTituloNorm = normalizarCanonico(tituloLimpo);
+    const alvoArtistaNorm = normalizarCanonico(artistaLimpo);
+    if (!alvoTituloNorm && !alvoArtistaNorm) {
+      return sendJson(response, 200, { ok: false, artworkUrl: "", artistImageUrl: "" });
+    }
+
+    const chave = `${alvoTituloNorm}|${alvoArtistaNorm}`;
+    const cached = lerCacheLru(artworkCache, chave, ENRICH_CACHE_TTL_MS);
+    if (cached) return sendJson(response, 200, cached);
+
+    const consulta = `${artistaLimpo} ${tituloLimpo}`.trim().slice(0, 180);
+    const deezer = await buscarCapaNoDeezer(consulta, alvoTituloNorm, alvoArtistaNorm);
+    if (deezer.resultado?.artworkUrl) {
+      const okPayload = {
+        ok: true,
+        artworkUrl: deezer.resultado.artworkUrl,
+        artistImageUrl: deezer.resultado.artistImageUrl ?? "",
+        source: "deezer",
+      };
+      return sendJson(response, 200, gravarCacheLru(artworkCache, chave, okPayload, ARTWORK_CACHE_MAX));
+    }
+
+    const itunes = await buscarCapaNoItunes(consulta, alvoTituloNorm, alvoArtistaNorm);
+    if (itunes.resultado?.artworkUrl) {
+      const okPayload = {
+        ok: true,
+        artworkUrl: itunes.resultado.artworkUrl,
+        artistImageUrl: "",
+        source: "itunes",
+      };
+      return sendJson(response, 200, gravarCacheLru(artworkCache, chave, okPayload, ARTWORK_CACHE_MAX));
+    }
+
+    const missPayload = { ok: false, artworkUrl: "", artistImageUrl: "" };
+    if (deezer.respondeu || itunes.respondeu) {
+      gravarCacheLru(artworkCache, chave, missPayload, ARTWORK_CACHE_MAX);
+    }
+    return sendJson(response, 200, missPayload);
+  } catch {
+    return sendJson(response, 200, { ok: false, artworkUrl: "", artistImageUrl: "" });
+  }
+}
+
+async function findSimilarArtists(url, response) {
+  const rawArtist = String(url.searchParams.get("artist") ?? "").trim().slice(0, 160);
+  const artistaLimpo = limparArtistaParaFingerprint(rawArtist);
+  const alvoNorm = normalizarCanonico(artistaLimpo);
+  if (!alvoNorm) return sendJson(response, 200, { ok: true, artist: "", items: [] });
+
+  const cached = lerCacheLru(artistSimilarCache, alvoNorm, ENRICH_CACHE_TTL_MS);
+  if (cached) return sendJson(response, 200, cached);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const upstream = new URL("https://api.deezer.com/search/artist");
+    upstream.searchParams.set("q", artistaLimpo);
+    upstream.searchParams.set("limit", "3");
+    const busca = await requestJson(upstream, controller.signal);
+    const candidatos = Array.isArray(busca?.data) ? busca.data : [];
+    const escolhido =
+      candidatos.find((a) => normalizarCanonico(a?.name ?? "") === alvoNorm && /^\d+$/.test(String(a?.id ?? "")))
+      ?? candidatos
+        .filter((a) => /^\d+$/.test(String(a?.id ?? "")))
+        .sort((a, b) => (Number(b?.nb_fan) || 0) - (Number(a?.nb_fan) || 0))[0]
+      ?? null;
+
+    if (!escolhido) {
+      const vazio = { ok: true, artist: artistaLimpo, items: [] };
+      return sendJson(response, 200, gravarCacheLru(artistSimilarCache, alvoNorm, vazio, ARTIST_SIMILAR_CACHE_MAX));
+    }
+
+    const artistId = String(escolhido.id);
+    const upstreamRelacionados = new URL(`https://api.deezer.com/artist/${encodeURIComponent(artistId)}/related`);
+    upstreamRelacionados.searchParams.set("limit", "6");
+    const rel = await requestJson(upstreamRelacionados, controller.signal);
+    const lista = Array.isArray(rel?.data) ? rel.data : [];
+    const items = lista
+      .filter((a) => /^\d+$/.test(String(a?.id ?? "")) && String(a?.name ?? "").trim())
+      .slice(0, 6)
+      .map((a) => ({
+        id: String(a.id),
+        name: String(a.name).trim(),
+        artworkUrl: [a.picture_xl, a.picture_big, a.picture_medium].find(ehUrlImagemPublica) ?? "",
+        fans: Math.max(0, Number(a.nb_fan) || 0),
+        remoteId: `deezer:${a.id}`,
+      }));
+
+    const payload = {
+      ok: true,
+      artist: String(escolhido.name ?? artistaLimpo).trim(),
+      items,
+    };
+    return sendJson(response, 200, gravarCacheLru(artistSimilarCache, alvoNorm, payload, ARTIST_SIMILAR_CACHE_MAX));
+  } catch {
+    return sendJson(response, 200, { ok: true, artist: artistaLimpo, items: [] });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function readImportBody(request) {
@@ -4009,7 +4794,7 @@ function readImportBody(request) {
   });
 }
 
-async function importPlaylist(request, response, importer, spotifyAuth) {
+async function importPlaylist(request, response, importer, spotifyAuth, youtubeAuth) {
   if (request.method !== "POST") return sendJson(response, 405, { error: "Use POST para importar uma playlist." });
   if (request.headers.origin && request.headers.origin !== `http://${request.headers.host}`) return sendJson(response, 403, { error: "Origem de importação não permitida." });
   if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] ?? "")) return sendJson(response, 415, { error: "Envie a importação como JSON." });
@@ -4020,6 +4805,12 @@ async function importPlaylist(request, response, importer, spotifyAuth) {
     const input = await readImportBody(request);
     let accessToken = /^Bearer\s+(.+)$/i.exec(String(request.headers.authorization ?? ""))?.[1];
     if (!accessToken && input.provider === 'spotify' && request.headers.host === `127.0.0.1:${request.socket.localPort}`) accessToken = await spotifyAuth.token(request.headers.cookie);
+    if (!accessToken && input.provider === 'youtube' && youtubeAuth) {
+      const hostLimpo = String(request.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+      if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(hostLimpo)) {
+        accessToken = await youtubeAuth.token(request.headers.cookie);
+      }
+    }
     // `url` e repassada porque o Bandcamp PRECISA dela: o catalogo dele vive
     // no subdominio do artista (`<artista>.bandcamp.com/album/<slug>`), e o
     // `id` sozinho nao diz qual host consultar. Adicionado em 2026-10-20.
@@ -4054,7 +4845,7 @@ async function importPlaylist(request, response, importer, spotifyAuth) {
   } finally { response.removeListener("close", disconnected); }
 }
 
-export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, spotifyAuth = createSpotifyAuth({ clientId: spotifyClientId }),
+export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, spotifyAuth = createSpotifyAuth({ clientId: spotifyClientId }), youtubeAuth = createYouTubeAuth(),
   recordingCandidates = createRecordingCandidates({ search: searchYouTubeMusic, resolveAudio: resolveYouTubeAudio }) } = {}) {
   return createServer(async (request, response) => {
     let url;
@@ -4161,6 +4952,65 @@ export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, 
         return sendJson(response, 404, { error: 'Operação Spotify desconhecida.' });
       } catch { return sendJson(response, 400, { error: 'Não foi possível conectar. Confira o Client ID público e o endereço de retorno no painel Spotify.' }); }
     }
+    if (url.pathname.startsWith('/api/youtube/')) {
+      const ytOrigin = `http://${String(request.headers.host ?? `127.0.0.1:${request.socket.localPort}`)}`;
+      const path = url.pathname;
+      if (path === '/api/youtube/auth/status' && request.method === 'GET') {
+        return sendJson(response, 200, youtubeAuth.status(request.headers.cookie, ytOrigin));
+      }
+      if (path === '/api/youtube/callback' && request.method === 'GET') {
+        try {
+          await youtubeAuth.callback({
+            code: url.searchParams.get('code'),
+            state: url.searchParams.get('state'),
+            error: url.searchParams.get('error'),
+            cookieHeader: request.headers.cookie,
+          });
+          return redirect(response, '/?youtube=connected#/library');
+        } catch {
+          return redirect(response, '/?youtube=error#/library');
+        }
+      }
+      if (path === '/api/youtube/playlists' && request.method === 'GET') {
+        try {
+          const channelQuery = url.searchParams.get('channel') ?? '';
+          const lista = await youtubeAuth.listPlaylists({
+            cookieHeader: request.headers.cookie,
+            apiKey: youtubeKeyFor(request),
+            channelQuery,
+          });
+          return sendJson(response, 200, lista);
+        } catch (error) {
+          const status = [400, 401, 403, 404, 429, 502, 504].includes(error?.httpStatus) ? error.httpStatus : 400;
+          return sendJson(response, status, { error: error?.message || 'Não foi possível listar as playlists do YouTube.' });
+        }
+      }
+      if (request.method !== 'POST') return sendJson(response, 405, { error: 'Use o botão de conexão do app.' });
+      if ((request.headers.origin && request.headers.origin !== ytOrigin) || !/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) {
+        return sendJson(response, 403, { error: 'Conexão solicitada de origem não permitida.' });
+      }
+      try {
+        if (path === '/api/youtube/auth/start') {
+          const input = await readImportBody(request);
+          const result = youtubeAuth.start({
+            clientId: input.clientId,
+            clientSecret: input.clientSecret ?? '',
+            origin: ytOrigin,
+          });
+          response.setHeader('set-cookie', result.cookie);
+          return sendJson(response, 200, { url: result.authorizeUrl });
+        }
+        if (path === '/api/youtube/auth/disconnect') {
+          const res = youtubeAuth.disconnect(request.headers.cookie);
+          response.setHeader('set-cookie', res.cookie);
+          return sendJson(response, 200, { connected: false });
+        }
+        return sendJson(response, 404, { error: 'Operação Google/YouTube desconhecida.' });
+      } catch (error) {
+        const status = [400, 401, 403].includes(error?.httpStatus) ? error.httpStatus : 400;
+        return sendJson(response, status, { error: error?.message || 'Não foi possível conectar a conta Google. Confira o Client ID e o endereço de retorno no Google Cloud Console.' });
+      }
+    }
     // =======================================================================
     // ***`/api/ping` — A SONDA QUE DESTRAVA O DOWNLOAD NO APK.***
     // =======================================================================
@@ -4184,7 +5034,7 @@ export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, 
 
     if (url.pathname === "/api/download") return downloadParaFicheiro(url, request, response);
 
-    if (url.pathname === "/api/playlist-import") return importPlaylist(request, response, playlistImporter, spotifyAuth);
+    if (url.pathname === "/api/playlist-import") return importPlaylist(request, response, playlistImporter, spotifyAuth, youtubeAuth);
     if (url.pathname === "/api/music-search") return searchMusic(url, request, response);
     if (url.pathname === "/api/music-candidates") return recordingRequest(url, request, response, recordingCandidates);
     if (url.pathname === "/api/music-resolve") return resolveMusic(url, request, response, recordingCandidates);
@@ -4199,6 +5049,8 @@ export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, 
     if (url.pathname === "/api/music-feed") return trendingMusic(url, response);
     if (url.pathname === "/api/music-collection") return musicCollection(url, response);
     if (url.pathname === "/api/music-related") return relatedMusic(url, response);
+    if (url.pathname === "/api/artwork") return findArtwork(url, response);
+    if (url.pathname === "/api/artist-similar") return findSimilarArtists(url, response);
     if (url.pathname === "/api/lyrics") return findLyrics(url, response);
     if (url.pathname === "/api/providers") return sendJson(response, 200, {
       // `audioScope` diz à interface o que esperar deste provedor:
@@ -4308,7 +5160,8 @@ export function createRoquetifyServer({ playlistImporter = fetchPlaylistImport, 
         // **404** e as regras moveis nunca chegavam ao browser -- *medido.*
         ["/", "/index.html", "/styles.css", "/mobile.css", "/sw.js", "/manifest.webmanifest"].includes(pathname)
       || /^\/src\/[A-Za-z0-9_/-]+\.(?:m?js|css)$/.test(pathname)
-      || /^\/icons\/[A-Za-z0-9_-]+\.(?:png|svg|ico|woff2)$/.test(pathname);
+      || /^\/icons\/(?:phosphor\/)?[A-Za-z0-9_-]+\.(?:png|svg|ico|woff2)$/.test(pathname)
+      || /^\/presets\/[A-Za-z0-9_-]+\.json$/.test(pathname);
     if (!publicFile) return sendJson(response, 404, { error: "Arquivo não encontrado." });
     // Nunca exponha arquivos locais de configuracao (por exemplo, .env) pelo
     // servidor estatico. Segredos pertencem somente ao processo do backend.

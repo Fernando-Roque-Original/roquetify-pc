@@ -361,7 +361,7 @@
 .recording-dialog li button { justify-self: start; min-height: 44px; }
 .recording-dialog a { color: inherit; text-underline-offset: 3px; }
 .recording-dialog :focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
-.import-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.import-dialog { width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .import-dialog > label { display: block; margin: 16px 0 8px; font-size: .86rem; font-weight: 700; }
 .import-dialog textarea { width: 100%; padding: 12px; resize: vertical; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 .import-authorization { margin-top: 16px; color: var(--subtext); font-size: .85rem; }
@@ -398,7 +398,7 @@ html { background: var(--black); scroll-behavior: smooth; }
 body { margin: 0; min-width: 320px; min-height: 100vh; color: var(--text); background: var(--black); }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
-button { color: inherit; }
+button { appearance: none; -webkit-appearance: none; color: inherit; border: 0; background: transparent; }
 /* Brief, input-driven feedback; never promote every card to a GPU layer. */
 :where(.primary-button, .secondary-button, .play-button, .history-controls button, .load-more) {
   transition: transform var(--motion-fast) var(--motion-ease);
@@ -630,7 +630,7 @@ textarea.sr-only,
  * ======================================================================== */
 .desktop-shell { height: 100vh; display: grid; grid-template-columns: 282px minmax(0, 1fr); gap: 8px; padding: 8px 8px 0; background: black; overflow: hidden; }
 .sidebar {
-  position: fixed; inset: 8px auto 102px 8px; z-index: 30; width: 282px; display: flex; flex-direction: column;
+  position: fixed; top: 8px; right: auto; bottom: 102px; left: 8px; inset: 8px auto 102px 8px; z-index: 30; width: 282px; display: flex; flex-direction: column;
   padding: 24px 12px 18px; overflow: hidden; color: var(--text); background: var(--base); border-radius: 8px;
 }
 .brand { display: inline-flex; align-items: center; gap: 11px; width: fit-content; min-height: 44px; margin: 0 12px 28px; color: var(--text); font-size: 1.25rem; font-weight: 800; letter-spacing: -.045em; text-decoration: none; }
@@ -1143,6 +1143,7 @@ textarea.sr-only,
   outline: 2px dashed var(--accent, #6ea8fe);
   outline-offset: -3px;
   border-radius: 8px;
+  background: rgba(110, 168, 254, 0.08);
   background: color-mix(in srgb, var(--accent, #6ea8fe) 8%, transparent);
 }
 
@@ -1346,7 +1347,7 @@ textarea.sr-only,
   font-size: 1.8rem; line-height: 1;
 }
 .history-controls button::before {
-  content: ""; position: absolute; inset: 4px; border-radius: 50%;
+  content: ""; position: absolute; top: 4px; right: 4px; bottom: 4px; left: 4px; inset: 4px; border-radius: 50%;
   background: var(--veu); transition: background var(--motion-fast) var(--motion-ease);
 }
 .history-controls button > * { position: relative; }
@@ -1455,7 +1456,7 @@ textarea.sr-only,
 .home-hero h1, .search-heading h1, .library-heading h1 { margin: 0; font-size: clamp(2rem, 3.4vw, 3.1rem); font-weight: 900; line-height: 1.04; letter-spacing: -.045em; }
 .home-hero-copy > span { display: block; max-width: 520px; margin-top: 14px; color: #e7e7e7; line-height: 1.5; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-.primary-button, .secondary-button, .play-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 20px; border: 0; border-radius: 999px; cursor: pointer; text-decoration: none; font-weight: 800; }
+.primary-button, .secondary-button, .play-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; cursor: pointer; text-decoration: none; font-weight: 800; }
 /* ===========================================================================
  * O `(3)` DO OPERADOR — «alguns icones quebrados»
  * ===========================================================================
@@ -1495,7 +1496,6 @@ textarea.sr-only,
 .primary-button > svg, .secondary-button > svg, .play-button > svg {
   width: 18px; height: 18px; flex: none;
 }
-.primary-button, .secondary-button, .play-button { gap: 8px; }
 /* ===========================================================================
  * E O MESMO PARA O `.text-button` — *o `(5)`: «nao tem emoji»
  * ===========================================================================
@@ -2713,7 +2713,7 @@ textarea.sr-only,
    *E o CSS tem um teto de `34` `@media`, medido por `css-na-media-certa.test.js`:
    *um `@media (hover: hover)` aqui **empurrava a contagem para 35** e o teste
    *recusava — com razao, porque um `@media` novo muda uma faixa inteira de larguras.* */
-.busca-expandida:hover { background: color-mix(in srgb, var(--brand) 22%, transparent); }
+.busca-expandida:hover { background: rgba(30, 215, 96, 0.22); background: color-mix(in srgb, var(--brand) 22%, transparent); }
 .busca-expandida[aria-pressed="true"]:hover { background: var(--brand); }
 .busca-expandida:focus-visible {
   outline: 2px solid var(--brand);
@@ -3023,6 +3023,10 @@ textarea.sr-only,
 .ajuda-panel {
   /* **Centrado** — e nao preso ao canto, porque o conteudo e longo. */
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   margin: auto;
   /* **Acima de tudo o que ja existe** — *o `.tools-panel` tem `61`, e o dock `60`.* */
@@ -5425,6 +5429,10 @@ textarea.sr-only,
    =========================================================================== */
 .lyrics-karaoke {
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   color: var(--accent, #35d07f);
   pointer-events: none;
@@ -5581,16 +5589,23 @@ textarea.sr-only,
  *
  * > ### ***"`16x27` num telemovel nao e um botao: *e um alvo de 16 pixels."***
  * ======================================================================== */
-.panel-actions { display: flex; align-items: center; gap: 2px; }
+.panel-actions { display: flex; align-items: center; gap: 8px; }
 .panel-actions button {
   /* **O ALVO DE DEDO do projecto** - *o mesmo `44` do Material que os outros usam.* */
+  appearance: none;
+  -webkit-appearance: none;
   min-width: 44px;
   min-height: 44px;
+  padding: 0;
   display: grid;
   place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 10px;
+  cursor: pointer;
 }
 /* **E o respiro entre os dois** - *`2px` entre alvos de `44` e o minimo para o dedo nao errar.* */
-.panel-actions { gap: 8px; }
 .track-more { width: 32px; height: 32px; color: var(--subtext); background: transparent; border: 0; border-radius: 50%; cursor: pointer; font-size: 1rem; }
 .track-more:hover { color: var(--text); background: var(--highlight); }
 .collection-content { min-height: 60vh; }
@@ -5776,7 +5791,7 @@ textarea.sr-only,
 }
 @media (max-width: 760px) {
   .desktop-shell { display: block; padding: 0 0 calc(var(--mobile-player-height) + var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px)); }
-  .sidebar { position: fixed; inset: auto 0 calc(var(--mobile-player-height) + env(safe-area-inset-bottom, 0px)) 0; width: 100%; height: var(--mobile-nav-height); display: block; padding: 4px 10px; border-radius: 0; }
+  .sidebar { position: fixed; top: auto; right: 0; bottom: calc(var(--mobile-player-height) + env(safe-area-inset-bottom, 0px)); left: 0; inset: auto 0 calc(var(--mobile-player-height) + env(safe-area-inset-bottom, 0px)) 0; width: 100%; height: var(--mobile-nav-height); display: block; padding: 4px 10px; border-radius: 0; }
   .brand, .sidebar-library { display: none; }
   .primary-nav { display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; border: 0; }
   .primary-nav a { display: flex; justify-content: center; gap: 6px; min-height: 46px; padding: 0; font-size: .72rem; }
@@ -6487,6 +6502,10 @@ body.is-mini-player .desktop-shell, body.is-mini-player .queue-panel, body.is-mi
        o titulo    embaixo da arte, alinhado a esquerda
        o fundo     a propria arte, desfocada e escurecida */
 body.is-mini-player .player-dock {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   min-height: 0;
   display: grid;
@@ -6597,6 +6616,10 @@ body.is-mini-player .now-playing img {
 body.is-mini-player .now-playing::before {
   content: "";
   position: absolute;
+  top: -20px;
+  right: -20px;
+  bottom: -20px;
+  left: -20px;
   inset: -20px;
   background-image: var(--mini-art, none);
   background-size: cover;
@@ -6925,6 +6948,7 @@ body.is-mini-player .player-tools {
 .source-dialog,
 .import-dialog {
   width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
   /* **A MARGEM E DA CAIXA** - *e nao do `form`, que pode estar em qualquer sitio.* */
@@ -7040,6 +7064,7 @@ body.is-mini-player .player-tools {
 #source-dialog {
   width: min(720px, calc(100vw - 32px));
   margin-top: calc(var(--altura-da-barra, 34px) + 16px);
+  max-height: calc(100vh - var(--altura-da-barra, 34px) - 32px);
   max-height: calc(100dvh - var(--altura-da-barra, 34px) - 32px);
 }
 /* ===========================================================================
@@ -7111,6 +7136,10 @@ body.is-mini-player .player-tools {
 #source-dialog::backdrop {
   /* *a faixa da barra da janela fica de fora* — *e o `pointer-events: none`
      garante que o backdrop nao apanhe cliques nenhuns.* */
+  top: var(--altura-da-barra, 34px);
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: var(--altura-da-barra, 34px) 0 0 0;
   pointer-events: none;
 }
@@ -7190,9 +7219,11 @@ body.is-mini-player .player-tools {
 .confirmar-perigo {
   min-height: 40px;
   padding: 0 18px;
+  border: 1px solid rgba(210, 75, 75, 0.55);
   border: 1px solid color-mix(in srgb, #d24b4b 55%, var(--line));
   border-radius: 10px;
   color: #ffd9d9;
+  background: rgba(210, 75, 75, 0.28);
   background: color-mix(in srgb, #d24b4b 28%, var(--raised));
   font: inherit;
   font-weight: 700;
@@ -7200,7 +7231,7 @@ body.is-mini-player .player-tools {
   /* *movimento que responde a' pessoa, e so' isso: o rato a passar* */
   transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
-.confirmar-perigo:hover { background: color-mix(in srgb, #d24b4b 42%, var(--raised)); }
+.confirmar-perigo:hover { background: rgba(210, 75, 75, 0.42); background: color-mix(in srgb, #d24b4b 42%, var(--raised)); }
 .confirmar-perigo:focus-visible {
   outline: 2px solid #d24b4b;
   outline-offset: 2px;
@@ -8180,6 +8211,10 @@ dialog .dialog-close,
    **O texto sobre a sintaxe virou instancia da sintaxe.** Nao repito o nome. */
 .vitrine {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   z-index: 60;
   display: grid;
@@ -8615,6 +8650,10 @@ body.tem-barra-da-janela .vitrine {
  * ======================================================================== */
 .vitrine-campo {
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -8659,6 +8698,10 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
      camada desfocada — a `--base` continua no proprio `.vitrine-fundo`.*
      =========================================================================== */
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   z-index: 0;
   overflow: hidden;
@@ -8722,8 +8765,13 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
 .vitrine::before {
   content: "";
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   z-index: 1;
+  background: linear-gradient(180deg, transparent 0%, rgba(18, 18, 18, 0.88) 62%, var(--base) 100%);
   background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--base) 88%, transparent) 62%, var(--base) 100%);
   pointer-events: none;
 }
@@ -8765,6 +8813,12 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
   gap: 12px;
   padding: 14px 18px;
   /* O veu: opaco atras do icone, transparente onde o corpo comeca. */
+  background: linear-gradient(
+    to bottom,
+    rgba(18, 18, 18, 0.9) 0%,
+    rgba(18, 18, 18, 0.62) 72%,
+    transparent 100%
+  );
   background: linear-gradient(
     to bottom,
     color-mix(in srgb, var(--base) 90%, transparent) 0%,
@@ -8839,6 +8893,7 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
      Por isso os 94%, e nao 88%: *sem desfoque, quem garante o contraste e' a
      OPACIDADE.*
      ------------------------------------------------------------------- */
+  background: rgba(18, 18, 18, 0.94);
   background: color-mix(in srgb, var(--base) 94%, transparent);
   border: 0;
   border-radius: 50%;
@@ -8911,7 +8966,9 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
    * **A correcao:** *com `.sem-letra`, o corpo passa a ter **UMA** coluna, e a
    * capa fica com o espaco — *limitada pelo `max-width` dela, que ja existe.*
    */
-.vitrine.sem-letra .vitrine-corpo,
+.vitrine.sem-letra .vitrine-corpo {
+  grid-template-columns: minmax(0, 1fr);
+}
 .vitrine-corpo:has(.vitrine-letra[hidden]) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -8932,7 +8989,11 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
    --------------------------------------------------------------------------- */
 /* **E ela vai para o CENTRO** — *sozinha numa tela, encostada a esquerda
    pareceria um erro de layout.* */
-.vitrine.sem-letra .vitrine-capa-area,
+.vitrine.sem-letra .vitrine-capa-area {
+  justify-items: center;
+  text-align: center;
+  width: 100%;
+}
 .vitrine:has(.vitrine-letra[hidden]) .vitrine-capa-area {
   justify-items: center;
   text-align: center;
@@ -9086,6 +9147,10 @@ body:not([data-campo="ligado"]) .vitrine-campo { display: none; }
      ======================================================================= */
   position: absolute;
   /* **O MESMO contaIner da capa** - *e nao mais o canto de uma area com 4 filhos.* */
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -9897,6 +9962,10 @@ body:not([data-disco]) .vitrine-capa {
 .vitrine-letra .lyrics-line.is-active::after {
   content: "";
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   pointer-events: none;
   /* **O `ends` deles:** *as pontas transparentes, e o miolo claro.* */
@@ -10104,7 +10173,7 @@ body:not([data-disco]) .vitrine-capa {
    Sao quadrados com `background`. Um `<canvas>` traria contexto de desenho,
    `devicePixelRatio` e um momento para redesenhar num redimensionamento —
    **para desenhar cinco quadrados.** */
-.galeria-dialog { width: min(880px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow-y: auto; }
+.galeria-dialog { width: min(880px, calc(100vw - 24px)); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; }
 .galeria-secao { margin: 20px 0 10px; font-size: .95rem; color: var(--subtext); text-transform: uppercase; letter-spacing: .06em; }
 .galeria-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
 .galeria-card {
@@ -10152,7 +10221,7 @@ body:not([data-disco]) .vitrine-capa {
   border: 1px solid var(--veu);
 }
 /* A barra lateral: uma faixa a esquerda. */
-.preset-capa-lateral { position: absolute; inset: 0 auto 0 0; width: 22%; }
+.preset-capa-lateral { position: absolute; top: 0; right: auto; bottom: 0; left: 0; inset: 0 auto 0 0; width: 22%; }
 /* O card: o retangulo do meio. */
 .preset-capa-card { position: absolute; left: 30%; top: 22%; width: 58%; height: 30%; border-radius: 2px; }
 /* A linha acesa: onde o ponteiro estaria. */
@@ -10565,6 +10634,10 @@ body.is-mini-player .toast {
 }
 /* --- o dock: uma coluna, e o corpo com a arte --- */
 body.is-mini-player .player-dock {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   min-height: 0;
   display: grid;
@@ -10974,6 +11047,10 @@ body.is-mini-player .now-playing img {
 body.is-mini-player .now-playing::before {
   content: "";
   position: absolute;
+  top: -24px;
+  right: -24px;
+  bottom: -24px;
+  left: -24px;
   inset: -24px;
   background-image: var(--mini-art, none);
   background-size: cover;
@@ -11438,6 +11515,10 @@ body.is-mini-player[data-mini="largo"] .transport-buttons { gap: 14px; }
   /* ***E um sinal de que ele abre algo:*** *sem isto, ele parece so um quadrado.* */
   content: "";
   position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   inset: 0;
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / .22);
@@ -11719,6 +11800,7 @@ body:not(.is-mini-player) #player-progress:focus-visible::-moz-range-thumb {
 }
 /* E o foco a vista, para quem anda de teclado. */
 body:not(.is-mini-player) #player-progress:focus-visible::-webkit-slider-runnable-track {
+  box-shadow: 0 0 0 3px rgba(30, 215, 96, 0.4);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, #1ed760) 40%, transparent);
 }
 /* ===========================================================================
@@ -11800,6 +11882,10 @@ body:not(.is-mini-player) #player-progress:focus-visible::-webkit-slider-runnabl
    ========================================================================== */
 .janela-barra {
   position: fixed;
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
   inset: 0 0 auto 0;
   /* **Acima de tudo** — *inclusive do dock (`60`) e dos paineis (`61`, `70`).* */
   z-index: 200;

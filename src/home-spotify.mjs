@@ -80,7 +80,7 @@ export function saudacao(agora = new Date()) {
 export function montarHomeDoSpotify(alvo, dados = {}) {
   if (!alvo) return null;
 
-  const { atalhos = [], chips = [], aoTrocarChip, aoAbrirHistorico } = dados;
+  const { atalhos = [], chips = [], aoTrocarChip, aoAbrirHistorico, aplicarArte } = dados;
 
   // *O no' anterior sai — *e' o que torna a funcao idempotente.*
   alvo.querySelector(":scope > [data-home-spotify]")?.remove();
@@ -164,14 +164,18 @@ export function montarHomeDoSpotify(alvo, dados = {}) {
       // os atalhos da Home — *so' as faixas e os cartoes.*
       b.dataset.itemId = atalho.id ?? "";
 
-      if (atalho.artworkUrl) {
+      if (atalho.artworkUrl || typeof aplicarArte === "function") {
         const img = document.createElement("img");
-        img.src = atalho.artworkUrl;
         img.alt = "";
         img.loading = "lazy";
         // *`width`/`height` declarados — *evita o CLS (regra `image-dimension`).*
         img.width = 56;
         img.height = 56;
+        if (typeof aplicarArte === "function") {
+          aplicarArte(img, atalho.item ?? { id: atalho.id, name: atalho.title, artworkUrl: atalho.artworkUrl });
+        } else {
+          img.src = atalho.artworkUrl;
+        }
         b.append(img);
       } else {
         // *Sem capa: um quadrado neutro em vez de nada.*

@@ -54,8 +54,22 @@
 // AS CONSTANTES, com a origem de cada uma
 // ===========================================================================
 
+import { pesoPerceptualHz } from './espectro-perceptual.mjs';
+
 /** **48 bandas** — o `BAND_COUNT` deles. */
 export const BANDAS = 48;
+
+/** Faixa de frequencias mapeada nas bandas (40 Hz a 16 kHz, escala log). */
+const FREQ_MIN_HZ = 40;
+const FREQ_MAX_HZ = 16000;
+
+/** Converte o indice de uma banda (0..total-1) em sua frequencia central aproximada em Hz. */
+export function frequenciaDaBanda(indice, total = BANDAS) {
+  const n = Math.max(1, Math.floor(Number(total) || BANDAS));
+  const i = Math.max(0, Math.min(n - 1, Number(indice) || 0));
+  const frac = n > 1 ? i / (n - 1) : 0.5;
+  return FREQ_MIN_HZ * Math.pow(FREQ_MAX_HZ / FREQ_MIN_HZ, frac);
+}
 
 /** **O ataque: 8 ms.** *Sobe depressa — e o que faz a barra reagir a batida.* */
 export const ATAQUE_S = 0.008;
@@ -181,9 +195,14 @@ export function curva(amplitude, referencia) {
  * @param {number} [opcoes.bandas=48]
  * @param {number} [opcoes.sensibilidade=1.2]  *o `120%` da tela da referencia*
  */
-export function criarAnalisador({ bandas = BANDAS, sensibilidade = 1.2 } = {}) {
+export function criarAnalisador({ bandas = BANDAS, sensibilidade = 1.2, intensidadePerceptual = 0.12 } = {}) {
   /** A altura exibida de cada banda, `0..1`. E o que sai daqui. */
   const alturas = new Float32Array(bandas);
+  /** Ponderacao perceptual pre-alocada (zero alocacao por quadro, IEC 61672-1 suave). */
+  const pesosPerceptuais = new Float32Array(bandas);
+  for (let i = 0; i < bandas; i++) {
+    pesosPerceptuais[i] = pesoPerceptualHz(frequenciaDaBanda(i, bandas), intensidadePerceptual);
+  }
   /** A referencia de ganho — UMA so, para todas as bandas. */
   let referencia = REFERENCIA_INICIAL;
 
@@ -369,7 +388,8 @@ export function criarAnalisador({ bandas = BANDAS, sensibilidade = 1.2 } = {}) {
       // ***E o `#1524` continua respeitado:*** *a `referencia` segue a seguir
       // so' os bytes, e a sensibilidade nao lhe toca.*
       // ===================================================================
-      const alvo = Math.min(1, curva(bytes[i] / 255, referencia) * ganhoDaSensibilidade);
+      const nivelPerceptual = (bytes[i] / 255) * pesosPerceptuais[i];
+      const alvo = Math.min(1, curva(nivelPerceptual, referencia) * ganhoDaSensibilidade);
       const atual = alturas[i];
       // **Sobe depressa, desce devagar** - *e a diferenca entre dancar e tremer.*
       const k = alvo > atual ? kAtaque : kRelease;

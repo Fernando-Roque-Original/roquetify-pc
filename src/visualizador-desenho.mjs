@@ -26,6 +26,35 @@
  */
 
 import { medidasDoSquiggle, faseDoGiro, caminhoDaCapa } from './visualizador.mjs?v=11';
+import {
+  pesoPerceptualHz,
+  interpolarParabolico,
+  criarRastreadorDePicos,
+} from './espectro-perceptual.mjs';
+
+// Estado pre-alocado de peak-hold 60Hz e interpolacao parabolica (zero alocacao por quadro).
+let rastreadorDePicos = null;
+let bandasDosPicos = 0;
+let bufferPerceptual = null;
+let bufferAlturasPicos = null;
+let ultimoInstantePicos = 0;
+
+function garantirRastreadorDePicos(n) {
+  const total = Math.max(1, Math.floor(Number(n) || 48));
+  if (!rastreadorDePicos || bandasDosPicos !== total) {
+    bandasDosPicos = total;
+    rastreadorDePicos = criarRastreadorDePicos(total, { holdPassos: 12 });
+    bufferPerceptual = new Float32Array(total);
+    bufferAlturasPicos = new Float32Array(total);
+  }
+  return rastreadorDePicos;
+}
+
+/** Zera o estado de peak-hold entre trocas de faixa ou pausas. */
+export function resetarPicosDoVisualizador() {
+  rastreadorDePicos?.resetar();
+  ultimoInstantePicos = 0;
+}
 
 /** **As duas formas.** *Os nomes sao os da tela da referencia.* */
 export const FORMAS = Object.freeze(['barras', 'onda']);
@@ -282,8 +311,11 @@ export function amostrarBandaRadialSimetrica(alturas, i, n) {
   const lerSuave = (k) => ler(k - 1) * 0.22 + ler(k) * 0.56 + ler(k + 1) * 0.22;
   const valor = lerSuave(k0) * (1 - frac) + lerSuave(k1) * frac;
   if (valor <= 1e-6) return 0;
-  // Leve compensacao perceptual nos medios/agudos (ate +24%) para coroa equilibrada.
-  return Math.max(0, Math.min(1, valor * (1 + 0.24 * t)));
+  // Ponderacao perceptual IEC 61672-1 suave (40 Hz..16 kHz) + leve brilho nos medios/agudos,
+  // dependente apenas do parametro simetrico `t` para preservar simetria bilateral exata.
+  const hz = 40 * Math.pow(400, t);
+  const pesoA = pesoPerceptualHz(hz, 0.22);
+  return Math.max(0, Math.min(1, valor * pesoA * (1 + 0.16 * t)));
 }
 
 function comAlfa(c, a) {
@@ -2089,6 +2121,7 @@ export function desenhar(ctx, {
   // ***O CORTE DA CAPA*** - *`serra` (a onda) ou `liso` (um circulo).*
   // *Muda a GEOMETRIA: o `r0` das barras nasce na onda ou no circulo.*
   corte = 'serra',
+  dtMs = null,
 } = {}) {
   if (!ctx || !alturas?.length || !largura || !altura) return 0;
 
@@ -3413,6 +3446,24 @@ export function desenhar(ctx, {
     }
     const pontasDoAnel = [];
     const pontasLinha = [];
+    const rastreador = garantirRastreadorDePicos(n);
+    interpolarParabolico(alturas, bufferPerceptual);
+    const agoraPicos = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now()
+      : Date.now();
+    const dtPicos = Number.isFinite(dtMs) && dtMs > 0
+      ? dtMs
+      : (ultimoInstantePicos > 0
+          ? Math.max(4, Math.min(60, agoraPicos - ultimoInstantePicos))
+          : 1000 / 60);
+    ultimoInstantePicos = agoraPicos;
+    for (let i = 0; i < n; i++) {
+      const nivelBanda = circular
+        ? amostrarBandaRadialSimetrica(bufferPerceptual, i, n)
+        : bufferPerceptual[i];
+      bufferAlturasPicos[i] = nivelBanda * (tocando ? 1 : 0);
+    }
+    const picosDasBarras = rastreador.atualizar(bufferAlturasPicos, dtPicos);
     try {
       for (let i = 0; i < n; i++) {
         // ===============================================================
@@ -4533,7 +4584,7 @@ export function desenhar(ctx, {
             const metadeDoBloom = (larguraBarraSegura * 2.4 * FOLGA_DO_HALO) / 2;
             const margemDoChao = Math.max(raioDaPonta, metadeDoBloom);
             const chao = altura - margemDoChao;
-            pontasLinha[i] = { x, y: chao - comprimento, base: chao };
+            pontasLinha[i] = { x, y: chao - comprimento, base: chao, lado: 1, alcance: distanciaAteABorda };
             ctx.moveTo(x, chao);
             ctx.lineTo(x, chao - comprimento);
           } else {
@@ -4578,7 +4629,7 @@ export function desenhar(ctx, {
             // ===============================================================
             const eixoNoChao = haDisco;
             const lado = eixoNoChao ? 1 : (v < 0 ? -1 : 1);
-            pontasLinha[i] = { x, y: eixo - lado * comprimento, base: eixo };
+            pontasLinha[i] = { x, y: eixo - lado * comprimento, base: eixo, lado, alcance: distanciaAteABorda };
             ctx.moveTo(x, eixo);
             ctx.lineTo(x, eixo - lado * comprimento);
           }
@@ -4747,6 +4798,59 @@ export function desenhar(ctx, {
       tracarBarra();
       ctx.stroke();
       desenhadas++;
+      }
+      // Peak-hold 60Hz (espectro-perceptual.mjs): pontos luminosos discretos com
+      // gravidade acelerada; usa apenas `arc` + `fill` (nunca altera `stroke` nem `lineTo`).
+      if (tocando > 0 && typeof ctx.arc === 'function' && typeof ctx.fill === 'function') {
+        const raioPonto = Math.max(1.2, Math.min(2.6, larguraBarraSegura * 0.42));
+        ctx.save();
+        for (let i = 0; i < n; i++) {
+          const picoNivel = picosDasBarras[i];
+          if (!(picoNivel > 0.03)) continue;
+          if (circular) {
+            const p = pontasDoAnel[i];
+            if (!p) continue;
+            const repouso = repousoDoAnel(m, larguraBarraSegura, geo.comprimentoMaximo);
+            const compPico = Math.min(
+              geo.comprimentoMaximo,
+              Math.max(repouso, picoNivel * geo.comprimentoMaximo),
+            );
+            const sentido = ANEL_CRESCE_PARA_DENTRO ? -1 : 1;
+            const rPico = Math.max(
+              0,
+              Math.min(raioDoCanvas - raioPonto - 2, p.r0 + sentido * Math.min(geo.comprimentoMaximo, compPico + 2)),
+            );
+            const px = cx + rPico * Math.cos(p.a);
+            const py = cy + rPico * Math.sin(p.a);
+            ctx.fillStyle = corDaBarra(i);
+            ctx.globalAlpha = Math.min(0.32, 0.24 * picoNivel);
+            ctx.beginPath();
+            ctx.arc(px, py, raioPonto * 1.9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = Math.min(0.95, 0.5 + 0.45 * picoNivel);
+            ctx.beginPath();
+            ctx.arc(px, py, raioPonto, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            const p = pontasLinha[i];
+            if (!p || !(p.alcance > 0)) continue;
+            const compPico = Math.min(p.alcance, Math.max(larguraBarraSegura, picoNivel * p.alcance));
+            const yPico = Math.max(
+              raioPonto + 2,
+              Math.min(altura - raioPonto - 2, p.base - (p.lado || 1) * (compPico + 2)),
+            );
+            ctx.fillStyle = cor;
+            ctx.globalAlpha = Math.min(0.3, 0.22 * picoNivel);
+            ctx.beginPath();
+            ctx.arc(p.x, yPico, raioPonto * 1.85, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = Math.min(0.92, 0.48 + 0.42 * picoNivel);
+            ctx.beginPath();
+            ctx.arc(p.x, yPico, raioPonto, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
       }
       // 2026-10-27 (premium): no `normal`, um campo de luz suave segue as pontas das barras
       // (o `appendRowHalo` deles). `fill` e nao `stroke`: a contagem de tracos nao muda.

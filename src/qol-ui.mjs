@@ -6,6 +6,7 @@ import { playlistDeImport, fundirVarias, eCurtidas } from './playlists.mjs?v=77'
 import { montarPreset, lerPreset, serializarPreset, nomeDoArquivo, tagsDoVisual } from './preset-de-tema.mjs?v=78';
 import { desenharCapa, desenharTags } from './preset-capa.mjs?v=79';
 import { lerVisuais, guardarVisual, removerVisual, visuaisProntos, CHAVE_DOS_VISUAIS } from './galeria-de-visuais.mjs?v=79';
+import { PALETAS_PEDRAO, razaoDeContraste } from './pedraotify-core.mjs';
 
 export function setupQoL({ getLibrary, saveLibrary, newPlaylist, navigatePlaylist, currentPlaylist, youtubeKey, notify }) {
   setupLibraryBackup({ notify });
@@ -77,20 +78,34 @@ export function setupQoL({ getLibrary, saveLibrary, newPlaylist, navigatePlaylis
     } catch { return null; }
   }
   if (caixaDeAmostras && typeof caixaDeAmostras.replaceChildren === 'function') {
-    const amostras = AMOSTRAS.map((cor) => {
+    const vistos = new Set();
+    const listaAmostras = [
+      ...PALETAS_PEDRAO.map((p) => ({ cor: p.cor, nome: p.nome })),
+      ...AMOSTRAS.map((cor) => ({ cor, nome: cor })),
+    ].filter(({ cor }) => {
+      const k = cor.toUpperCase();
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+    const amostras = listaAmostras.map(({ cor, nome }) => {
       const b = criarElemento('button');
       if (!b) return null;
       b.type = 'button';
-      b.className = 'cor-amostra';
+      b.className = 'cor-amostra paleta-swatch';
       b.dataset.cor = cor;
-      // **`aria-pressed` e nao `aria-selected`:** *a amostra e um BOTAO de
-      // verdade - focavel, clicavel, e com estado.*
+      const ratio = razaoDeContraste(cor, '#0A0C10');
       b.setAttribute('aria-pressed', 'false');
-      b.setAttribute('aria-label', `Usar a cor ${cor}`);
+      b.setAttribute('aria-label', `${nome} (${cor}, contraste ${ratio.toFixed(1)}:1)`);
+      b.title = `${nome} · ${cor} · WCAG ${ratio.toFixed(1)}:1`;
       b.style?.setProperty('--cor', cor);
+      b.style?.setProperty('--swatch-cor', cor);
       b.addEventListener?.('click', () => {
-        custom.value = cor;
-        custom.dispatchEvent(new Event('change', { bubbles: true }));
+        if (accent) accent.value = 'custom';
+        if (custom) {
+          custom.value = cor;
+          custom.dispatchEvent(new Event('change', { bubbles: true }));
+        }
       });
       return b;
     }).filter(Boolean);
@@ -1129,12 +1144,167 @@ export function setupQoL({ getLibrary, saveLibrary, newPlaylist, navigatePlaylis
     try { const response = await fetch('/api/spotify/auth/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); if (!response.ok) throw Error(); await refreshConnection(); }
     catch { connectStatus.textContent = 'Não foi possível desconectar. Tente novamente.'; }
   });
+
+  // =========================================================================
+  // ONDA 5 — CONEXAO GOOGLE / YOUTUBE OAUTH PKCE + PICKER VISUAL + @CANAL
+  // =========================================================================
+  const ytStatus = byId('youtube-connect-status');
+  const ytConnectBtn = byId('youtube-connect');
+  const ytDisconnectBtn = byId('youtube-disconnect');
+  const ytLoadBtn = byId('youtube-playlists-load');
+  const ytClientId = byId('youtube-client-id');
+  const ytClientSecret = byId('youtube-client-secret');
+  const ytRedirectUri = byId('youtube-redirect-uri');
+  const ytChannelInput = byId('youtube-channel-handle');
+  const ytChannelBtn = byId('youtube-channel-load');
+  const ytPicker = byId('youtube-playlists-picker');
+  if (ytClientId) {
+    try { ytClientId.value = localStorage.getItem('roquetify:youtube-client-id') || ''; } catch {}
+  }
+  if (ytRedirectUri) {
+    ytRedirectUri.textContent = (globalThis.location?.origin || '') + '/api/youtube/callback';
+  }
+  function renderYouTubePlaylistPicker(items, tituloCabecalho) {
+    if (!ytPicker) return;
+    if (!Array.isArray(items) || !items.length) {
+      ytPicker.hidden = false;
+      const vazio = document.createElement('p');
+      vazio.className = 'youtube-picker-vazio';
+      vazio.textContent = 'Nenhuma playlist encontrada.';
+      ytPicker.replaceChildren(vazio);
+      return;
+    }
+    const header = document.createElement('p');
+    header.className = 'youtube-picker-titulo';
+    header.textContent = `${tituloCabecalho} (${items.length})`;
+    const lista = document.createElement('div');
+    lista.className = 'youtube-picker-grid';
+    for (const pl of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'youtube-picker-item';
+      const thumb = document.createElement('img');
+      thumb.alt = '';
+      thumb.src = pl.thumbnailUrl || './icons/roquetify.svg';
+      thumb.loading = 'lazy';
+      const info = document.createElement('span');
+      info.className = 'youtube-picker-info';
+      const nomePl = document.createElement('strong');
+      nomePl.textContent = pl.title || 'Playlist do YouTube';
+      const metaPl = document.createElement('small');
+      const qtd = Number.isFinite(pl.itemCount) && pl.itemCount > 0 ? `${pl.itemCount} faixas` : 'Playlist';
+      const priv = pl.privacy === 'private' ? ' · Privada' : pl.privacy === 'unlisted' ? ' · Não listada' : '';
+      metaPl.textContent = `${qtd}${priv}`;
+      info.append(nomePl, metaPl);
+      btn.append(thumb, info);
+      btn.addEventListener('click', () => {
+        input.value = pl.url || `https://www.youtube.com/playlist?list=${encodeURIComponent(pl.id)}`;
+        file.value = '';
+        inspect.click();
+      });
+      lista.append(btn);
+    }
+    ytPicker.hidden = false;
+    ytPicker.replaceChildren(header, lista);
+  }
+  async function refreshYouTubeConnection() {
+    if (!ytStatus || !ytConnectBtn) return false;
+    try {
+      const response = await fetch('/api/youtube/auth/status', { cache: 'no-store' });
+      const data = await response.json();
+      const connected = response.ok && data.connected === true;
+      if (ytRedirectUri && data?.redirectUri) ytRedirectUri.textContent = data.redirectUri;
+      if (ytDisconnectBtn) ytDisconnectBtn.hidden = !connected;
+      if (ytLoadBtn) ytLoadBtn.hidden = !connected;
+      ytConnectBtn.hidden = connected;
+      ytStatus.textContent = connected
+        ? `Conta Google conectada${data.channelTitle ? ` (${data.channelTitle})` : ''}. Clique em "Minhas playlists" para escolher ou cole qualquer link do YouTube.`
+        : 'Conecte sua conta Google para importar suas playlists pessoais, não listadas e do YouTube Music — ou liste playlists públicas de qualquer @canal abaixo sem login.';
+      return connected;
+    } catch {
+      ytStatus.textContent = 'Não foi possível verificar a conexão Google/YouTube.';
+      return false;
+    }
+  }
+  async function carregarPlaylistsYouTube({ channel = '' } = {}) {
+    if (!ytStatus) return;
+    if (ytLoadBtn) ytLoadBtn.disabled = true;
+    if (ytChannelBtn) ytChannelBtn.disabled = true;
+    ytStatus.textContent = channel ? `Buscando playlists públicas de ${channel}…` : 'Carregando suas playlists do YouTube…';
+    try {
+      const qs = channel ? `?channel=${encodeURIComponent(channel)}` : '';
+      const headers = { accept: 'application/json' };
+      const key = youtubeKey();
+      if (key) headers['x-roquetify-youtube-key'] = key;
+      const response = await fetch(`/api/youtube/playlists${qs}`, { headers, cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Não foi possível listar as playlists do YouTube.');
+      const items = Array.isArray(data.items) ? data.items : [];
+      renderYouTubePlaylistPicker(items, channel ? `Playlists públicas de ${channel}` : 'Suas playlists do YouTube');
+      ytStatus.textContent = items.length
+        ? `${items.length} playlist(s) encontrada(s). Clique em uma para abrir a prévia e importar.`
+        : 'Nenhuma playlist encontrada nesta conta ou canal.';
+    } catch (error) {
+      ytStatus.textContent = error.message || 'Não foi possível listar as playlists do YouTube.';
+    } finally {
+      if (ytLoadBtn) ytLoadBtn.disabled = false;
+      if (ytChannelBtn) ytChannelBtn.disabled = false;
+    }
+  }
+  ytConnectBtn?.addEventListener('click', async () => {
+    cancel(); clearPreview();
+    ytConnectBtn.disabled = true;
+    try {
+      const id = ytClientId?.value?.trim() || '';
+      const secret = ytClientSecret?.value?.trim() || '';
+      if (!id) throw Error('Abra "Configuração inicial da conta Google (YouTube)" abaixo e informe o Client ID OAuth.');
+      try { localStorage.setItem('roquetify:youtube-client-id', id); } catch {}
+      const response = await fetch('/api/youtube/auth/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ clientId: id, ...(secret ? { clientSecret: secret } : {}) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(data.error || 'Não foi possível iniciar o login com Google.');
+      const destination = new URL(data.url);
+      if (destination.origin !== 'https://accounts.google.com') throw Error('Endereço de autorização Google inválido.');
+      if (ytClientSecret) ytClientSecret.value = '';
+      location.assign(destination.href);
+    } catch (error) {
+      if (ytStatus) ytStatus.textContent = error.message || 'Não foi possível conectar a conta Google.';
+      ytConnectBtn.disabled = false;
+    }
+  });
+  ytDisconnectBtn?.addEventListener('click', async () => {
+    cancel(); clearPreview();
+    try {
+      const response = await fetch('/api/youtube/auth/disconnect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      if (!response.ok) throw Error();
+      if (ytPicker) { ytPicker.hidden = true; ytPicker.replaceChildren(); }
+      await refreshYouTubeConnection();
+    } catch {
+      if (ytStatus) ytStatus.textContent = 'Não foi possível desconectar a conta Google.';
+    }
+  });
+  ytLoadBtn?.addEventListener('click', () => { void carregarPlaylistsYouTube(); });
+  ytChannelBtn?.addEventListener('click', () => {
+    const canal = ytChannelInput?.value?.trim() || '';
+    if (!canal) {
+      if (ytStatus) ytStatus.textContent = 'Digite um @canal ou URL de canal do YouTube (ex.: @pedraotify).';
+      ytChannelInput?.focus();
+      return;
+    }
+    void carregarPlaylistsYouTube({ channel: canal });
+  });
+  ytChannelInput?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); ytChannelBtn?.click(); }
+  });
   function cancel(clearToken = true) { generation++; controller?.abort(); controller = null; revokePlaylistSyncImport(prepared?.verification); if (clearToken) token.value = ''; inspect.disabled = false; }
   function clearPreview() { revokePlaylistSyncImport(prepared?.verification); prepared = null; updatePlan = null; syncAck.checked = false; syncGroup.hidden = true; preview.replaceChildren(); confirm.disabled = true; confirm.textContent = 'Importar para biblioteca'; name.value = ''; }
   function openImport(reference = null, targetId = null) {
     cancel(); clearPreview(); preferredId = targetId; input.value = reference?.url || ''; file.value = '';
     status.textContent = 'Cole um link de playlist ou selecione um arquivo JSON/CSV.';
-    if (!dialog.open) dialog.showModal(); input.focus(); void refreshConnection();
+    if (!dialog.open) dialog.showModal(); input.focus(); void refreshConnection(); void refreshYouTubeConnection();
   }
   byId('playlist-import-open').addEventListener('click', () => openImport());
   byId('playlist-sync').addEventListener('click', () => {
@@ -1143,12 +1313,22 @@ export function setupQoL({ getLibrary, saveLibrary, newPlaylist, navigatePlaylis
   });
   syncAck.addEventListener('change', () => { confirm.disabled = !prepared || (updatePlan ? !syncAck.checked : !prepared.tracks.length); });
   const callback = globalThis.location?.href ? new URL(location.href).searchParams.get('spotify') : null;
+  const ytCallback = globalThis.location?.href ? new URL(location.href).searchParams.get('youtube') : null;
   if (callback) {
     history.replaceState(null, '', location.pathname + location.hash);
     let pending = null;
     try { pending = parsePlaylistReference(sessionStorage.getItem(pendingKey)); sessionStorage.removeItem(pendingKey); } catch {}
     openImport(pending);
     if (callback !== 'connected') status.textContent = 'A autorização Spotify não foi concluída. Confira o Client ID e o endereço de retorno e tente novamente.';
+  } else if (ytCallback) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    openImport();
+    if (ytCallback === 'connected') {
+      notify('Conta Google conectada ao YouTube!');
+      void carregarPlaylistsYouTube();
+    } else if (ytStatus) {
+      ytStatus.textContent = 'A autorização Google não foi concluída. Confira o Client ID e o endereço de retorno no Google Cloud Console.';
+    }
   }
   byId('playlist-import-close').addEventListener('click', () => dialog.close());
   byId('playlist-import-cancel').addEventListener('click', () => {

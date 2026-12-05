@@ -339,7 +339,7 @@
             <p id="source-status" class="source-status" role="status">Seleção pública da semana.</p>
             <button id="source-alternative" class="text-button" type="button" hidden>Tentar outra fonte completa</button>
             <button id="recording-choose" class="text-button" type="button" disabled>Escolher gravação</button>
-            <div id="extension-actions" class="extension-actions"><button id="source-settings" type="button" aria-label="Fontes e aparência" title="Fontes e aparência"><svg data-icon="menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr-only">Preferências</span></button><button id="source-configuracoes" class="icon-button" type="button" aria-label="Configurações: chaves de API e backup" title="Configurações: chaves de API e backup"><svg data-icon="engrenagem" viewBox="0 0 24 24" aria-hidden="true" focusable="false" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg></button></div>
+            <div id="extension-actions" class="extension-actions"><button id="command-palette-toggle" type="button" aria-label="Abrir paleta de comandos (Ctrl+K)" title="Paleta de comandos (Ctrl+K)"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span>Comandos</span><kbd>Ctrl+K</kbd></button><button id="source-settings" type="button" aria-label="Fontes e aparência" title="Fontes e aparência"><svg data-icon="menu" viewBox="0 0 24 24" aria-hidden="true" focusable="false" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr-only">Preferências</span></button><button id="source-configuracoes" class="icon-button" type="button" aria-label="Configurações: chaves de API e backup" title="Configurações: chaves de API e backup"><svg data-icon="engrenagem" viewBox="0 0 24 24" aria-hidden="true" focusable="false" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09A1.65 1.65 0 0 0 20.91 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg></button></div>
           </div>
         </header>
 
@@ -490,6 +490,7 @@
               AS PLAYLISTS VEM ANTES DA LISTA DE FAIXAS, como no Spotify: a
               biblioteca abre nas LISTAS, e so depois nas faixas soltas.
             -->
+            <section id="smart-playlists-host" class="smart-playlists-secao" aria-label="Playlists inteligentes" hidden></section>
             <section class="playlist-section" aria-labelledby="playlist-section-title">
               <div class="playlist-section-head">
                 <h2 id="playlist-section-title">Playlists</h2>
@@ -616,6 +617,7 @@
     </section>
 
     <section id="player-dock" class="player-dock" aria-label="Reprodutor" hidden>
+      <div id="player-gleam" class="gleam-barra" aria-hidden="true" hidden></div>
       <div class="now-playing">
         <img id="player-art" alt="" />
         <button id="player-add-playlist" class="icon-button" type="button" aria-label="Adicionar a uma playlist" aria-pressed="false" title="Adicionar a uma playlist"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="currentColor"><path data-icon="plus-circle" d="M8 .5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zm0 1.5a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm.75 1.75v3.5h3.5v1.5h-3.5v3.5h-1.5v-3.5h-3.5v-1.5h3.5v-3.5h1.5z"/><path data-icon="check-circle" hidden d="M8 .5a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zm0 1.5a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm3.03 3.72-4.03 4.03-1.78-1.78-1.06 1.06 2.84 2.84 5.09-5.09-1.06-1.06z"/></svg></button>
@@ -669,11 +671,16 @@
         </div>
         <div class="timeline">
           <span id="player-current">0:00</span>
-          <input id="player-progress" aria-label="Posição da faixa" type="range" min="0" max="100" value="0" />
+          <div class="timeline-trilha">
+            <canvas id="player-waveform" class="waveform-canvas" aria-hidden="true" width="240" height="28"></canvas>
+            <input id="player-progress" aria-label="Posição da faixa" type="range" min="0" max="100" value="0" />
+            <span id="player-hover-time" class="timeline-preview-tempo" aria-hidden="true" hidden>0:00</span>
+          </div>
           <span id="player-duration">0:00</span>
         </div>
       </div>
       <div class="player-tools">
+        <button id="player-audio-badge" class="audio-hud-badge" type="button" hidden aria-label="Perfil de áudio ativo — abrir equalizador" title="Perfil de áudio ativo — abrir equalizador"></button>
         <button id="player-download" class="icon-button" type="button" aria-label="Baixar faixa para ouvir offline" title="Baixar faixa para ouvir offline" disabled><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" data-icon="baixar" fill="currentColor"><path d="M8 1.5a.75.75 0 0 1 .75.75v7.4l2.72-2.72a.75.75 0 1 1 1.06 1.06l-4 4a.75.75 0 0 1-1.06 0l-4-4a.75.75 0 0 1 1.06-1.06l2.72 2.72v-7.4A.75.75 0 0 1 8 1.5z" fill="currentColor"/><path d="M2 12.5a.75.75 0 0 1 .75.75v.25h10.5v-.25a.75.75 0 0 1 1.5 0v1a.75.75 0 0 1-.75.75H1.75a.75.75 0 0 1-.75-.75v-1A.75.75 0 0 1 2 12.5z" fill="currentColor"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" data-icon="baixada" hidden fill="currentColor"><path d="M13.78 3.72a.75.75 0 0 1 0 1.06l-7 7a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.97 2.97 6.47-6.47a.75.75 0 0 1 1.06 0z" fill="currentColor"/></svg></button>
         <button id="mini-player-toggle" class="icon-button" type="button" aria-label="Alternar miniplayer" title="Miniplayer — entra e sai (Ctrl+M, ou Esc para sair)" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" data-icon="off" fill="currentColor"><path d="M16 2.45A1.45 1.45 0 0 0 14.55 1H1.45A1.45 1.45 0 0 0 0 2.45v11.1A1.45 1.45 0 0 0 1.45 15h13.1A1.45 1.45 0 0 0 16 13.55V2.45zm-1.5.05v11H1.5v-11h13z"/><path d="M8 9.5h6v4H8z"/></svg><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" data-icon="on" hidden fill="currentColor"><path d="M16 2.45A1.45 1.45 0 0 0 14.55 1H1.45A1.45 1.45 0 0 0 0 2.45v11.1A1.45 1.45 0 0 0 1.45 15h13.1A1.45 1.45 0 0 0 16 13.55V2.45zm-1.5.05v11H1.5v-11h13z"/><path d="M8 6.5h6v4H8z"/></svg></button>
         <button id="lyrics-toggle" class="icon-button" type="button" aria-label="Abrir letras" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="currentColor"><path d="M13.426 2.574a2.831 2.831 0 0 0-4.797 1.55l3.247 3.247a2.831 2.831 0 0 0 1.55-4.797zM10.5 8.118l-2.619-2.62A63303.13 63303.13 0 0 0 4.74 9.075L2.065 12.12a1.287 1.287 0 0 0 1.816 1.816l3.06-2.688 3.56-3.129zM7.12 4.094a4.331 4.331 0 1 1 4.786 4.786l-3.974 3.493-3.06 2.689a2.787 2.787 0 0 1-3.933-3.933l2.676-3.045 3.505-3.99z"/></svg></button>
@@ -851,11 +858,31 @@
         <p class="tools-titulo">Mais ferramentas</p>
         <label class="tools-linha" for="playback-speed">
           <span class="tools-rotulo">Velocidade</span>
-          <select id="playback-speed" aria-label="Velocidade de reprodução"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+          <select id="playback-speed" aria-label="Velocidade de reprodução"><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="0.85">0,85×</option><option value="1" selected>1×</option><option value="1.15">1,15×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+        </label>
+        <label class="tools-linha skip-silencio-linha" for="tools-preserves-pitch">
+          <span class="tools-rotulo">Manter tom original</span>
+          <input id="tools-preserves-pitch" type="checkbox" checked />
         </label>
         <label class="tools-linha" for="sleep-timer">
           <span class="tools-rotulo">Temporizador</span>
-          <select id="sleep-timer" aria-label="Temporizador para pausar"><option value="0">Sem timer</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select>
+          <select id="sleep-timer" aria-label="Temporizador para pausar"><option value="0">Sem timer</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="end-of-track">Fim da faixa</option></select>
+        </label>
+        <p id="sleep-timer-status" class="tools-status" aria-live="polite" hidden></p>
+        <div class="ab-loop-bloco" role="group" aria-label="Loop de seção A–B">
+          <div class="ab-loop-topo">
+            <span class="tools-rotulo">Loop A–B</span>
+            <span id="ab-loop-status" class="ab-loop-status" aria-live="polite">Inativo</span>
+          </div>
+          <div class="ab-loop-controles">
+            <button id="ab-loop-a" class="text-button ab-loop-btn" type="button" aria-pressed="false" title="Marcar início A (tecla [)">Marcar A</button>
+            <button id="ab-loop-b" class="text-button ab-loop-btn" type="button" aria-pressed="false" title="Marcar fim B (tecla ])">Marcar B</button>
+            <button id="ab-loop-clear" class="ab-loop-btn" type="button" title="Limpar loop A–B (tecla \)">Limpar</button>
+          </div>
+        </div>
+        <label class="tools-linha skip-silencio-linha" for="skip-silence-toggle">
+          <span class="tools-rotulo">Pular silêncio final</span>
+          <input id="skip-silence-toggle" type="checkbox" />
         </label>
         <!-- CROSSFADE. O padrao e DESLIGADO (valor 0).
              MOTIVO, e nao e preferencia de gosto: ligar o crossfade monta o
@@ -992,6 +1019,8 @@
            o `ligado`), e e o unico fora do painel.
            =================================================================== -->
       <div class="vitrine-acoes">
+        <button id="vtr-cena-toggle" type="button" aria-label="Alternar cena visual da vitrine" title="Alternar cena da vitrine: Padrão, Cinema ou Vinil (tecla C)">Cena: Padrão</button>
+        <button id="vtr-estudio-toggle" class="text-button vitrine-estudio-btn" type="button" aria-pressed="false" aria-controls="vtr-estudio-card" title="Estúdio de áudio: Equalizador, Velocidade e Tom (tecla E)">Estúdio</button>
         <button id="vtr-visual-ligar" class="icon-button" type="button" aria-pressed="false"
                 aria-label="Ligar o visualizador" title="Ligar o visualizador"><svg data-icon="ligado" viewBox="0 0 256 256" aria-hidden="true" focusable="false" fill="currentColor"><path d="M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24Zm0 192a88 88 0 1 1 88-88 88.1 88.1 0 0 1-88 88Zm0-136a48 48 0 1 0 48 48 48.05 48.05 0 0 0-48-48Zm0 80a32 32 0 1 1 32-32 32 32 0 0 1-32 32Z"/></svg></button>
         <!-- O botao PEDIDO, com o estilo do «Preferências» do Home:
@@ -1107,8 +1136,44 @@
           <p id="vitrine-artista" class="vitrine-artista"></p>
         </div>
         <div class="vitrine-letra" id="vitrine-letra" aria-live="polite"></div>
+        <section id="vtr-estudio-card" class="vtr-estudio-card" aria-label="Estúdio de áudio: Equalizador, Velocidade e Tom" hidden>
+          <div class="vtr-glass-panel vtr-eq-panel">
+            <div class="vtr-panel-topo">
+              <span class="vtr-panel-titulo">Equalizador</span>
+              <div class="vtr-panel-controles">
+                <select id="vtr-eq-preset" aria-label="Preset do equalizador na vitrine"></select>
+                <button id="vtr-eq-power" class="text-button vtr-eq-power" type="button" aria-pressed="false">Desligado</button>
+              </div>
+            </div>
+            <canvas id="vtr-eq-canvas" class="vtr-eq-canvas" width="440" height="128" aria-hidden="true"></canvas>
+            <div id="vtr-eq-bands" class="vtr-eq-bands" role="group" aria-label="Ganho das 10 bandas do equalizador"></div>
+          </div>
+          <div class="vtr-glass-panel vtr-tempo-panel">
+            <div class="vtr-panel-topo">
+              <span class="vtr-panel-titulo">Velocidade &amp; Tom</span>
+              <div class="vtr-panel-controles">
+                <output id="vtr-tempo-valor" class="vtr-tempo-valor" for="vtr-tempo-slider">1,00×</output>
+                <button id="vtr-tempo-reset" class="text-button" type="button" title="Restaurar velocidade 1,00×">1,0×</button>
+              </div>
+            </div>
+            <input id="vtr-tempo-slider" class="vtr-tempo-slider" type="range" min="0.5" max="2" step="0.05" value="1" aria-label="Velocidade da reprodução na vitrine" />
+            <label class="vtr-pitch-row" for="vtr-preserves-pitch">
+              <span>Manter tom original</span>
+              <input id="vtr-preserves-pitch" type="checkbox" checked />
+            </label>
+            <small class="vtr-pitch-nota">Desative em 0,85× para efeito Slowed/vinil natural ou em 1,20× para Nightcore.</small>
+          </div>
+        </section>
       </div>
-      <div class="vitrine-fila" id="vitrine-fila" aria-label="Próximas faixas"></div>
+      <div class="vitrine-fila-wrap carrossel-wrap" id="vitrine-fila-wrap">
+        <button id="vtr-fila-prev" class="carrossel-seta carrossel-seta--esq" type="button" aria-label="Rolar fila da vitrine para a esquerda" title="Rolar fila para a esquerda">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.25 5.25 8 10 12.75"></path></svg>
+        </button>
+        <div class="vitrine-fila" id="vitrine-fila" aria-label="Próximas faixas"></div>
+        <button id="vtr-fila-next" class="carrossel-seta carrossel-seta--dir" type="button" aria-label="Rolar fila da vitrine para a direita" title="Rolar fila para a direita">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.25 10.75 8 6 12.75"></path></svg>
+        </button>
+      </div>
       <!-- ===================================================================
            O TRANSPORTE DA VITRINE — o pedido que o operador fez DUAS vezes
            ===================================================================
@@ -1189,11 +1254,20 @@
            alimenta no `timeupdate`, que ja roda.* -->
       <div class="vitrine-tempo">
         <span id="vtr-decorrido">0:00</span>
-        <input id="vtr-progresso" aria-label="Posição da faixa na vitrine" type="range" min="0" max="100" value="0" />
+        <div class="timeline-trilha">
+          <canvas id="vtr-waveform" class="waveform-canvas" aria-hidden="true" width="280" height="28"></canvas>
+          <input id="vtr-progresso" aria-label="Posição da faixa na vitrine" type="range" min="0" max="100" value="0" />
+          <span id="vtr-hover-time" class="timeline-preview-tempo" aria-hidden="true" hidden>0:00</span>
+        </div>
         <span id="vtr-duracao">0:00</span>
       </div>
       <!-- ===================================================================
 
+      -->
+      <div class="vitrine-volume-linha">
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="currentColor" width="15" height="15"><path d="M9.741.85a.75.75 0 0 1 .375.65v13a.75.75 0 0 1-1.125.65l-6.925-4a3.642 3.642 0 0 1-1.33-4.967 3.639 3.639 0 0 1 1.33-1.332l6.925-4a.75.75 0 0 1 .75 0zm-6.924 5.3a2.139 2.139 0 0 0 0 3.7l5.8 3.35V2.8l-5.8 3.35zm8.683 4.29V5.56a2.75 2.75 0 0 1 0 4.88z"/><path d="M11.5 13.614a5.752 5.752 0 0 0 0-11.228v1.55a4.252 4.252 0 0 1 0 8.127v1.55z"/></svg>
+        <input id="vtr-volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Volume na vitrine" />
+      </div>
       <!-- O PAINEL que o botao abre — *fechado por omissao, e so dentro da vitrine.* -->
       <div class="vitrine-ajustes" id="vtr-visual-ajustes" hidden>
         <fieldset class="pref-disco-e-eq" id="vtr-disco-e-eq">
@@ -1383,6 +1457,8 @@
       <label class="eq-ativo"><input id="eq-ativo" type="checkbox" />Ligar equalizador</label>
       <label class="compact-select eq-preset"><span>Preset</span><select id="eq-preset" aria-label="Preset do equalizador"></select></label>
       <div id="eq-bandas" class="eq-bandas" role="group" aria-label="Ganho por banda de frequência"></div>
+      <div id="eq-dsp-efeitos" class="studio-chips-row" role="group" aria-label="Efeitos de estúdio"></div>
+      <label id="eq-sink-wrap" class="compact-select eq-sink-wrap" hidden><span>Saída de áudio</span><select id="eq-output-device" aria-label="Dispositivo de saída de áudio"></select></label>
       <p id="eq-status" class="eq-status" aria-live="polite">Equalizador desligado.</p>
       <button id="eq-reset" class="text-button" type="button">Voltar ao plano</button>
     </aside>
@@ -1395,6 +1471,8 @@
         <button id="lyrics-advance" class="text-button" type="button" title="Adiantar letra em meio segundo">+0,5 s</button>
         <button id="lyrics-offset-reset" class="text-button" type="button">Zerar</button>
         <button id="lyrics-follow" class="text-button" type="button" aria-pressed="true">Seguindo letra</button>
+        <button id="lyrics-copy" class="text-button" type="button" title="Copiar letra para a área de transferência">Copiar letra</button>
+        <button id="lyrics-export-lrc" class="text-button" type="button" hidden title="Baixar letra sincronizada em arquivo .lrc">Baixar .lrc</button>
       </div>
       <div id="lyrics-content" class="lyrics-content" aria-live="polite"></div>
     </aside>
@@ -1551,6 +1629,7 @@
             <small id="appearance-custom-status" role="status" aria-live="polite"></small>
           </div>
           <label>Densidade<select id="appearance-density"><option value="comfortable">Confortável</option><option value="compact">Compacta</option></select></label>
+          <label class="pref-aura-linha" for="pref-aura-capa"><input id="pref-aura-capa" type="checkbox" checked />Aura dinâmica das cores da capa</label>
           <!-- ===============================================================
                O DISCO E O EQUALIZADOR — e a regra que me obrigou a escrever isto
 
@@ -2004,6 +2083,7 @@
         <label for="spotify-link">Link ou URI do Spotify</label>
         <input id="spotify-link" name="spotify-link" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://open.spotify.com/track/…" />
         <small id="spotify-link-status">Compatível com faixas, álbuns, playlists, artistas, episódios e programas.</small>
+        <fieldset id="bloqueados-host" class="bloqueados-secao"><legend>Itens bloqueados</legend></fieldset>
         </div><!-- /pref-aba="configuracoes" -->
         <!-- ***O RODAPE FICA FORA DAS DUAS ABAS:*** *e' o ultimo elemento do
              `<form>`, e o `:last-of-type` de que o `sticky` depende
@@ -2192,6 +2272,57 @@
           </div>
           <p>Cadastre o endereço abaixo no painel Spotify for Developers e informe o Client ID público. Não informe Client Secret. O modo de desenvolvimento exige conta elegível/Premium do responsável e playlists próprias ou colaboradas.</p><label for="spotify-client-id">Client ID público</label><input id="spotify-client-id" autocomplete="off" spellcheck="false" maxlength="32" /><p>Endereço de retorno: <code id="spotify-redirect-uri"></code></p></details>
       </section>
+      <section id="google-connect-box" class="spotify-connect google-connect" aria-label="Conectar conta Google para YouTube">
+        <p id="youtube-connect-status" role="status">Conecte sua conta Google para listar e importar suas playlists pessoais, não listadas e do YouTube Music — ou busque playlists públicas de qualquer @canal sem login.</p>
+        <div class="dialog-actions google-connect-actions">
+          <button id="youtube-connect" type="button" class="google-button">Entrar com Google (YouTube)</button>
+          <button id="youtube-playlists-load" type="button" class="secondary-button" hidden>Minhas playlists</button>
+          <button id="youtube-disconnect" type="button" class="text-button" hidden>Desconectar</button>
+        </div>
+        <div class="youtube-channel-row">
+          <input id="youtube-channel-handle" type="text" autocomplete="off" spellcheck="false" placeholder="Ou liste playlists públicas sem login: @canal ou URL do canal" aria-label="Canal público do YouTube para listar playlists" />
+          <button id="youtube-channel-load" type="button" class="secondary-button">Listar canal</button>
+        </div>
+        <div id="youtube-playlists-picker" class="youtube-playlists-picker" hidden></div>
+        <details><summary>Configuração inicial da conta Google (YouTube)</summary>
+          <div class="tutorial-corpo">
+            <p class="tutorial-aviso">
+              <strong>É gratuito</strong> e só pede permissão de <strong>leitura</strong> das suas playlists do YouTube
+              (<code>youtube.readonly</code>). O token fica apenas na memória local desta sessão e nunca sai do seu computador.
+            </p>
+            <ol class="tutorial-passos">
+              <li>
+                <strong>Abra o Google Cloud Console</strong> com a sua conta Google:
+                <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">console.cloud.google.com/apis/credentials</a>
+                <small>Crie um projeto (por exemplo <em>Roquetify</em>) caso ainda não tenha um.</small>
+              </li>
+              <li>
+                <strong>Ative a YouTube Data API v3.</strong> Em <em>APIs e serviços → Biblioteca</em>, procure
+                <em>YouTube Data API v3</em> e clique em <em>Ativar</em>.
+              </li>
+              <li>
+                <strong>Configure a Tela de permissão OAuth.</strong> Escolha tipo <em>Externo</em>, dê um nome ao app e adicione seu e-mail em
+                <em>Usuários de teste</em>.
+              </li>
+              <li>
+                <strong>Crie um ID do cliente OAuth 2.0</strong> (<em>Aplicativo da Web</em> ou <em>Aplicativo para computador</em>) e cadastre em
+                <em>URIs de redirecionamento autorizados</em> exatamente o endereço abaixo em <em>«Endereço de retorno»</em>.
+              </li>
+              <li>
+                <strong>Cole o Client ID abaixo</strong> (e o Client Secret apenas se tiver criado cliente Web; ele é mantido somente na memória desta sessão).
+              </li>
+            </ol>
+            <p class="tutorial-aviso">
+              <strong>Não quer configurar OAuth?</strong> Cole um link público do YouTube / YouTube Music acima ou digite <code>@canal</code> no campo de canal público — funciona sem login.
+            </p>
+          </div>
+          <label for="youtube-client-id">Client ID OAuth do Google</label>
+          <input id="youtube-client-id" type="text" autocomplete="off" spellcheck="false" placeholder="Seu Client ID (.apps.googleusercontent.com)" />
+          <label for="youtube-client-secret">Client Secret OAuth (opcional — apenas para cliente Web)</label>
+          <input id="youtube-client-secret" type="password" autocomplete="new-password" spellcheck="false" placeholder="Opcional (guardado só na memória da sessão)" />
+          <p>Endereço de retorno: <code id="youtube-redirect-uri"></code></p>
+        </details>
+      </section>
       <label for="playlist-import-file">Ou selecione um arquivo</label>
       <!-- O AVISO QUE MENTIA SOBRE O LIMITE — corrigido em 20/10.
            Ele dizia: "a visão pública do Spotify, que pode estar incompleta...
@@ -2375,6 +2506,7 @@
        aria-label="Playlists"></div>
 </dialog>
 
+<dialog id="command-palette" class="command-palette-dialog" aria-label="Paleta de comandos"></dialog>
 <div id="track-context-menu" class="track-context-menu" role="menu" hidden></div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
@@ -2410,6 +2542,9 @@
           <li class="tools-linha"><kbd>V</kbd><span><b>A vitrine</b> — abre e fecha a tela cheia com a capa a rodar.</span></li>
         <li class="tools-linha"><kbd>A</kbd><span><b>Ajustar o visual</b> — abre e fecha o painel do disco e do equalizador, dentro da vitrine.</span></li>
           <li class="tools-linha"><kbd>Ctrl</kbd><kbd>M</kbd><span><b>Mini player</b> — encolhe a janela para a barrinha.</span></li>
+          <li class="tools-linha"><kbd>Ctrl</kbd><kbd>K</kbd><span><b>Paleta de comandos</b> — busca rápida para ações, 16 temas, EQ, DSP, playlists e faixas.</span></li>
+          <li class="tools-linha"><kbd>[</kbd><kbd>]</kbd><kbd>\</kbd><span><b>Loop A–B</b> — marca ponto A, ponto B e limpa repetição de trecho.</span></li>
+          <li class="tools-linha"><kbd>C</kbd><span><b>Cena da vitrine</b> — alterna entre Padrão, Cinema e Vinil dentro da vitrine.</span></li>
           <li class="tools-linha"><kbd>Esc</kbd><span><b>Sai do mini player</b> — e fecha este painel, a fila e o menu.</span></li>
         </ul>
 

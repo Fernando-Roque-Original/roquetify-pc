@@ -236,3 +236,218 @@ export function resumoDoHistorico(historico) {
     truncado: Array.isArray(historico) && historico.length > LIMITE_DE_HISTORICO,
   };
 }
+
+const DURACAO_FALLBACK_SEG = 180;
+
+const DEFINICOES_TURNOS = [
+  { chave: "madrugada", rotulo: "Coruja da Madrugada", faixaHorario: "00h–05h" },
+  { chave: "manha", rotulo: "Ritmo da Manhã", faixaHorario: "06h–11h" },
+  { chave: "tarde", rotulo: "Fluxo da Tarde", faixaHorario: "12h–17h" },
+  { chave: "noite", rotulo: "Sessão Noturna", faixaHorario: "18h–23h" },
+];
+
+const ROTULO_DE_FONTE = {
+  audius: "Audius",
+  youtube: "YouTube",
+  yt: "YouTube",
+  innertube: "YouTube",
+  "youtube-music": "YouTube Music",
+  "youtube-artista": "YouTube Music",
+  ytmusic: "YouTube Music",
+  soundcloud: "SoundCloud",
+  bandcamp: "Bandcamp",
+  "internet-archive": "Internet Archive",
+  deezer: "Deezer",
+  itunes: "Apple Music",
+  spotify: "Spotify",
+  "spotify-embed": "Spotify",
+  musicbrainz: "MusicBrainz",
+  "radio-browser": "Rádio",
+  local: "Local/Offline",
+  offline: "Local/Offline",
+  "local/offline": "Local/Offline",
+  file: "Local/Offline",
+  arquivo: "Local/Offline",
+};
+
+function chaveFaixaParaPerfil(item) {
+  const base = chaveDaFaixa(item);
+  if (base) return base;
+  const titulo = String(item?.title ?? "").trim().toLocaleLowerCase("pt-BR");
+  const artista = String(item?.artist ?? item?.creator ?? "").trim().toLocaleLowerCase("pt-BR");
+  if (!titulo) return null;
+  return `texto:${titulo}::${artista}`;
+}
+
+function extrairDuracaoSegundosPerfil(item) {
+  const candidatos = [item?.durationSeconds, item?.duration];
+  for (const bruto of candidatos) {
+    if (bruto === null || bruto === undefined || bruto === "") continue;
+    const n = Number(bruto);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  if (item?.durationMs !== null && item?.durationMs !== undefined && item?.durationMs !== "") {
+    const ms = Number(item.durationMs);
+    if (Number.isFinite(ms) && ms > 0) return ms / 1000;
+  }
+  return DURACAO_FALLBACK_SEG;
+}
+
+function extrairTimestampPerfil(item) {
+  return (
+    paraMillis(item?.playedAt) ||
+    paraMillis(item?.timestamp) ||
+    paraMillis(item?.lastPlayedAt) ||
+    0
+  );
+}
+
+function indiceDoTurno(hora) {
+  if (hora < 6) return 0;
+  if (hora < 12) return 1;
+  if (hora < 18) return 2;
+  return 3;
+}
+
+function rotularFonte(item) {
+  const bruto = String(
+    item?.playbackSource ??
+      item?.source ??
+      item?.provider ??
+      item?.sourceLabel ??
+      (item?.offline || item?.isOffline || item?.offlineId ? "offline" : "")
+  ).trim();
+  if (!bruto) return null;
+  const chave = bruto.toLocaleLowerCase("pt-BR");
+  return ROTULO_DE_FONTE[chave] ?? bruto;
+}
+
+/**
+ * Retrospectiva sonora estruturada para os cards de resumo de escuta:
+ * totais, diversidade, distribuicao por turno horario, fontes e top artistas.
+ */
+export function perfilDeEscuta(historico = []) {
+  const lista = Array.isArray(historico)
+    ? historico
+      .slice(0, LIMITE_DE_HISTORICO)
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+    : [];
+
+  const faixasSet = new Set();
+  const artistasMapa = new Map();
+  const fontesMapa = new Map();
+  const contagemTurnos = [0, 0, 0, 0];
+
+  let totalSegundos = 0;
+  let totalComTimestamp = 0;
+  let totalComFonte = 0;
+
+  for (const item of lista) {
+    totalSegundos += extrairDuracaoSegundosPerfil(item);
+
+    const chaveFaixa = chaveFaixaParaPerfil(item);
+    if (chaveFaixa) faixasSet.add(chaveFaixa);
+
+    const ts = extrairTimestampPerfil(item);
+    if (ts > 0) {
+      const hora = new Date(ts).getHours();
+      if (Number.isFinite(hora) && hora >= 0 && hora <= 23) {
+        contagemTurnos[indiceDoTurno(hora)] += 1;
+        totalComTimestamp += 1;
+      }
+    }
+
+    const fonte = rotularFonte(item);
+    if (fonte) {
+      totalComFonte += 1;
+      const chaveFonte = fonte.toLocaleLowerCase("pt-BR");
+      const atualFonte = fontesMapa.get(chaveFonte);
+      if (atualFonte) {
+        atualFonte.contagem += 1;
+      } else {
+        fontesMapa.set(chaveFonte, { fonte, contagem: 1 });
+      }
+    }
+
+    const nomesArtistas = Array.isArray(item.artistNames) && item.artistNames.length
+      ? item.artistNames
+      : [item.creator ?? item.artist];
+
+    for (const bruto of nomesArtistas) {
+      const artista = String(bruto ?? "").trim();
+      if (!artista) continue;
+      const chaveArt = artista.toLocaleLowerCase("pt-BR");
+      const atualArt = artistasMapa.get(chaveArt);
+      if (atualArt) {
+        atualArt.contagem += 1;
+        if (ts > atualArt.ultimaVez) atualArt.ultimaVez = ts;
+      } else {
+        artistasMapa.set(chaveArt, { artista, contagem: 1, ultimaVez: ts });
+      }
+    }
+  }
+
+  const totalReproducoes = lista.length;
+  const totalMinutos = totalReproducoes > 0 ? Math.round(totalSegundos / 60) : 0;
+  const faixasUnicas = faixasSet.size;
+  const artistasUnicos = artistasMapa.size;
+  const diversidadePct = totalReproducoes > 0
+    ? Math.min(100, Math.round((faixasUnicas / totalReproducoes) * 100))
+    : 0;
+
+  const distribuicaoTurnos = DEFINICOES_TURNOS.map((def, idx) => {
+    const contagem = contagemTurnos[idx];
+    const percentual = totalComTimestamp > 0
+      ? Math.round((contagem / totalComTimestamp) * 100)
+      : 0;
+    return {
+      chave: def.chave,
+      rotulo: def.rotulo,
+      faixaHorario: def.faixaHorario,
+      contagem,
+      percentual,
+    };
+  });
+
+  let turnoDominante = null;
+  if (totalComTimestamp > 0) {
+    let melhor = distribuicaoTurnos[0];
+    for (let i = 1; i < distribuicaoTurnos.length; i++) {
+      if (distribuicaoTurnos[i].contagem > melhor.contagem) {
+        melhor = distribuicaoTurnos[i];
+      }
+    }
+    turnoDominante = { ...melhor };
+  }
+
+  const topFontes = [...fontesMapa.values()]
+    .sort((a, b) => (b.contagem - a.contagem) || a.fonte.localeCompare(b.fonte, "pt-BR"))
+    .map((entry) => ({
+      fonte: entry.fonte,
+      contagem: entry.contagem,
+      percentual: totalComFonte > 0 ? Math.round((entry.contagem / totalComFonte) * 100) : 0,
+    }));
+
+  const artistasOrdenados = [...artistasMapa.values()]
+    .sort((a, b) => (b.contagem - a.contagem) || (b.ultimaVez - a.ultimaVez) || a.artista.localeCompare(b.artista, "pt-BR"))
+    .slice(0, 5);
+
+  const maxArtista = artistasOrdenados[0]?.contagem ?? 0;
+  const topArtistas = artistasOrdenados.map((entry) => ({
+    artista: entry.artista,
+    contagem: entry.contagem,
+    percentualRelativo: maxArtista > 0 ? Math.round((entry.contagem / maxArtista) * 100) : 0,
+  }));
+
+  return {
+    totalReproducoes,
+    totalMinutos,
+    faixasUnicas,
+    artistasUnicos,
+    diversidadePct,
+    turnoDominante,
+    distribuicaoTurnos,
+    topFontes,
+    topArtistas,
+  };
+}

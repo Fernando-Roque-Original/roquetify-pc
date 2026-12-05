@@ -33,6 +33,7 @@ import {
   TEMAS_DO_APP,
   TEMAS_DO_SPICETIFY,
   TEMAS_DO_ROQUETIFY,
+  TEMAS_ASSIMILADOS,
   acharOTema,
   temasValidos,
 } from "../src/galeria-de-temas.mjs";
@@ -74,21 +75,25 @@ function pares(corpo) {
 // ***E o que ele NAO pode perder:*** *a soma das partes tem de dar o todo, e os
 // quatro novos sao um grupo proprio (`TEMAS_DO_ROQUETIFY`), com credito proprio.*
 // ===========================================================================
-test("a galeria tem os doze temas", () => {
-  assert.equal(GALERIA_DE_TEMAS.length, 12);
+test("a galeria tem os dezesseis temas", () => {
+  assert.equal(GALERIA_DE_TEMAS.length, 16);
   assert.equal(TEMAS_DO_APP.length, 4);
   assert.equal(TEMAS_DO_SPICETIFY.length, 4);
-  // **E os quatro novos sao o terceiro grupo** - *e o credito deles e do app,
-  // *e nao do Spicetify.*
+  // **E os quatro do Roquetify sao o terceiro grupo** - *com credito proprio.*
   assert.equal(TEMAS_DO_ROQUETIFY.length, 4);
+  // **E os quatro temas MIT assimilados sao o quarto grupo.**
+  assert.equal(TEMAS_ASSIMILADOS.length, 4);
   assert.equal(
-    TEMAS_DO_APP.length + TEMAS_DO_SPICETIFY.length + TEMAS_DO_ROQUETIFY.length,
+    TEMAS_DO_APP.length +
+      TEMAS_DO_SPICETIFY.length +
+      TEMAS_DO_ROQUETIFY.length +
+      TEMAS_ASSIMILADOS.length,
     GALERIA_DE_TEMAS.length,
     "as partes tem de somar o todo"
   );
 });
 
-test("e os MESMOS doze do theme-bootstrap", () => {
+test("e os MESMOS dezesseis do theme-bootstrap", () => {
   // **A lista do bootstrap e a fonte unica** - e a galeria nao pode divergir.
   const bootstrap = readFileSync(new URL("src/theme-bootstrap.js", RAIZ), "utf8");
   const bloco = bootstrap.match(/const TEMAS = Object\.freeze\(\[([\s\S]*?)\]\)/);
@@ -149,6 +154,16 @@ test("os portados do Spicetify dizem que sao dele, e com a licenca", () => {
   }
 });
 
+test("os quatro temas assimilados tem ids esperados e citam licenca MIT", () => {
+  assert.deepEqual(
+    TEMAS_ASSIMILADOS.map((t) => t.id),
+    ["catppuccin", "dracula", "amethyst", "nord"]
+  );
+  for (const tema of TEMAS_ASSIMILADOS) {
+    assert.match(tema.credito, /MIT/i, `"${tema.id}" deve citar licenca MIT no credito`);
+  }
+});
+
 test("nenhum tema se repete, e cada id e unico", () => {
   const ids = GALERIA_DE_TEMAS.map((t) => t.id);
   assert.equal(new Set(ids).size, ids.length, "ha um id repetido na galeria");
@@ -185,11 +200,15 @@ test("temasValidos filtra pela lista do app", () => {
   // **E um id que nao existe na galeria simplesmente nao entra.**
   assert.deepEqual(temasValidos(["dark", "inventado"]).map((t) => t.id), ["dark"]);
   // **Sem lista, devolve tudo** - *e quem chama decide.*
-  // **E "tudo" passou de `8` para `12`** - *os quatro novos entram aqui tambem.*
-  assert.equal(temasValidos(null).length, 12);
-  // **E os quatro novos SAO validos** - *se nao fossem, existiam no CSS e nao na tela.*
+  // **E "tudo" passou para `16`** - *os quatro temas MIT assimilados entram aqui tambem.*
+  assert.equal(temasValidos(null).length, 16);
+  // **E os quatro do Roquetify e os quatro assimilados SAO validos.**
   assert.deepEqual(
     temasValidos(["ocean", "wine", "paper", "mint"]).map((t) => t.id),
     ["ocean", "wine", "paper", "mint"]
+  );
+  assert.deepEqual(
+    temasValidos(["catppuccin", "dracula", "amethyst", "nord"]).map((t) => t.id),
+    ["catppuccin", "dracula", "amethyst", "nord"]
   );
 });

@@ -6,7 +6,7 @@ import {
 } from "./search.js?v=70";
 import { createSpicetifyCompatibility } from "./spicetify-compat.js?v=70";
 import { mergePlaybackHistory, normalizePlaybackSession } from "./session.js?v=70";
-import { maisOuvidas, artistasMaisOuvidos, resumoDoHistorico } from "./stats-de-escuta.mjs?v=75";
+import { maisOuvidas, artistasMaisOuvidos, resumoDoHistorico, perfilDeEscuta } from "./stats-de-escuta.mjs?v=75";
 import { linhaDeTexto, EXPLICACAO, MOTIVO } from "./fontes-candidatas.mjs?v=76";
 // ===========================================================================
 // O «QUISESTE DIZER» — e por que ele vem do `rank.mjs`
@@ -45,7 +45,9 @@ import {
   criarPastaCom, criarPastaComDuas, renomearPasta, apagarPasta, moverNaFilaDasPastas, capasDaPasta,
 } from "./folders.mjs?v=1";
 import { createOfflineAudioStore, matchesOfflineAudio, offlineStreamUrl } from "./offline-audio.mjs?v=70";
-import { moverAntesDe, moverComTeclado } from "./fila-reordenavel.mjs?v=70";
+import {
+  moverAntesDe, moverComTeclado, ESCOPO_FILA, aplicarComEscopo, ordenarFila, restaurarOrdemDeEntrada,
+} from "./fila-reordenavel.mjs?v=70";
 import { criarVitrine } from "./vitrine.mjs?v=81";
 import { ligarQoLDoCelular } from "./qol-celular.mjs?v=1";
 import { montarHomeDoSpotify } from "./home-spotify.mjs?v=1";
@@ -157,7 +159,7 @@ import {
   FFT_DO_GRAVE,
 } from "./espectro-agrupado.mjs?v=3";
 import {
-  BANDAS, NOMES_DE_PRESET, GANHO_MINIMO, GANHO_MAXIMO,
+  BANDAS, NOMES_DE_PRESET, NOMES_PRESETS_ESTUDIO, EFEITOS_DSP, GANHO_MINIMO, GANHO_MAXIMO,
   carregarEQ, salvarEQ, ganhosDoPreset, normalizarGanhos, descreverEQ, eqTemEfeito
 } from "./equalizador.mjs?v=70";
 import { criarCadeiaEQ } from "./equalizador-audio.mjs?v=70";
@@ -169,7 +171,7 @@ import { criarAntecipacao } from "./crossfade-antecipacao.mjs?v=73";
 import { criarTransicao } from "./crossfade-transicao.mjs?v=73";
 import { POSICOES, inserirNaFila, tocarAgora } from "./fila-insercao.mjs?v=74";
 import { carregarCrossfade, salvarCrossfade, segundosEfetivos } from "./crossfade-preferencia.mjs?v=73";
-import { parseSyncedLyrics } from "./lyrics.mjs?v=70";
+import { parseSyncedLyrics, parseWordSyncedLyrics, progressoDaLinha, ehLinhaInstrumental } from "./lyrics.mjs?v=70";
 import { setupQoL } from "./qol-ui.mjs?v=85";
 import { loadLyricsOffset, saveLyricsOffset } from "./lyrics-preferences.mjs?v=70";
 import { createPlaybackRequestGate, createSeekController, clampSeekTarget, activeTimedLineIndex } from "./playback-control.mjs?v=70";
@@ -186,6 +188,38 @@ import { escolherRelacionadas } from "./relacionadas.mjs?v=1";
 import { createRecordingChoiceStore, withRecordingChoice } from "./recording-choice.mjs?v=70";
 import { setupRecordingChoice } from "./recording-choice-ui.mjs?v=70";
 import { occurrenceKey, sameOccurrence, selectQueueOccurrence, withOccurrences } from "./track-occurrences.mjs?v=70";
+import { vincularImagemDeCapa, resolverCapaSincrona, ehUrlDeCapaValida } from "./capa-resolver.mjs";
+import {
+  PALETAS_PEDRAO, gerarWaveformDaFaixa, selecionarCapasMosaico, gerarEstantesDeGosto, criarTemporizadorDeSono,
+} from "./pedraotify-core.mjs";
+import { fingerprintDeFaixa, registrarBuscaCoalescida, SEARCH_DEBOUNCE_MS } from "./track-fingerprint.mjs";
+import { brilhoEm, posicaoDoBrilho } from "./brilho-e-onda.mjs";
+import {
+  embaralharFilaPreservandoAtual, desembaralharFila,
+  sincronizarAdicaoNoShuffle, sincronizarRemocaoNoShuffle,
+} from "./fila-shuffle.mjs";
+import {
+  carregarBloqueios, salvarBloqueios, bloquearFaixa, desbloquearFaixa,
+  bloquearArtista, desbloquearArtista, estaBloqueado, filtrarNaoBloqueados,
+} from "./lista-bloqueio.mjs";
+import { gerarPlaylistsInteligentes } from "./playlists-inteligentes.mjs";
+import { criarPaletaDeComandos } from "./paleta-de-comandos.mjs";
+import {
+  criarLoopAB, criarFadeDeSono, calcularRmsPcm, devePularSilencioFinal,
+} from "./estudio-controles.mjs";
+import {
+  carregarPreferenciaAura, salvarPreferenciaAura,
+  lerCenaVitrine, salvarCenaVitrine, proximaCenaVitrine, ROTULOS_CENA_VITRINE,
+  extrairPaletaDaImagem, paletaDeterministicaDaFaixa, aplicarAuraNoDocumento,
+  descreverSeloDeAudio,
+} from "./ambiente-da-capa.mjs";
+import { desenharBarraOndulada } from "./barra-ondulada.mjs";
+import {
+  ROTULOS_EQ_10, desenharCurvaEEspectroEQ, normalizarTempoETom,
+  aplicarVelocidadeETomNoAudio, formatarRotuloVelocidade,
+  exportarLinhasParaLrc, gerarPaletaCincoCoresDeterministica,
+} from "./vitrine-estudio.mjs";
+import { deduplicarGravacoesEquivalentes } from "./fila-inteligente.mjs";
 
 const PAGE_SIZE = 16;
 const RECENT_KEY = "roquetify:recent-searches";
@@ -466,6 +500,192 @@ const playerDuration = byId("player-duration");
 // > ### ***"E e a regra do cofre: *«ha N ocorrencias» — *conta-las, *e dar-lhes
 // > ### **um** sitio."***
 // ===========================================================================
+const playerWaveform = byId("player-waveform");
+const vtrWaveform = byId("vtr-waveform");
+const playerGleam = byId("player-gleam");
+const sleepTimerStatus = byId("sleep-timer-status");
+const eqDspEfeitos = byId("eq-dsp-efeitos");
+
+const playerHoverTime = byId("player-hover-time");
+const vtrHoverTime = byId("vtr-hover-time");
+const playerAudioBadge = byId("player-audio-badge");
+const abLoopBtnA = byId("ab-loop-a");
+const abLoopBtnB = byId("ab-loop-b");
+const abLoopBtnClear = byId("ab-loop-clear");
+const abLoopStatus = byId("ab-loop-status");
+const skipSilenceToggle = byId("skip-silence-toggle");
+const lyricsCopyButton = byId("lyrics-copy");
+const smartPlaylistsHost = byId("smart-playlists-host");
+const bloqueadosHost = byId("bloqueados-host");
+const prefAuraCapa = byId("pref-aura-capa");
+const vtrCenaToggle = byId("vtr-cena-toggle");
+const commandPaletteToggle = byId("command-palette-toggle");
+const commandPaletteDialog = byId("command-palette");
+
+const loopAB = criarLoopAB();
+const SKIP_SILENCE_KEY = "roquetify:skip-silence";
+let skipSilenceEnabled = readStored(SKIP_SILENCE_KEY, false) === true;
+let jaPulouSilencioNaFaixa = false;
+let bloqueiosEstado = carregarBloqueios(localStorage);
+let queueBeforeShuffle = null;
+let auraCapaAtiva = carregarPreferenciaAura(localStorage);
+let cenaVitrineAtual = lerCenaVitrine(localStorage);
+let fadeDeSono = null;
+let paletaDeComandos = null;
+let waveformHoverFracao = null;
+let silencioPcmBuffer = null;
+
+// Onda 5 — refs e estado declarados no topo para evitar TDZ em funcoes hoistadas
+const TEMPO_PITCH_KEY = "roquetify:tempo-pitch";
+const vtrEstudioToggle = byId("vtr-estudio-toggle");
+const vtrEstudioCard = byId("vtr-estudio-card");
+const vtrEqCanvas = byId("vtr-eq-canvas");
+const vtrEqPreset = byId("vtr-eq-preset");
+const vtrEqPower = byId("vtr-eq-power");
+const vtrEqBands = byId("vtr-eq-bands");
+const vtrTempoSlider = byId("vtr-tempo-slider");
+const vtrTempoValor = byId("vtr-tempo-valor");
+const vtrTempoReset = byId("vtr-tempo-reset");
+const vtrPreservesPitch = byId("vtr-preserves-pitch");
+const toolsPreservesPitch = byId("tools-preserves-pitch");
+const vtrVolume = byId("vtr-volume");
+const lyricsExportLrc = byId("lyrics-export-lrc");
+const eqSinkWrap = byId("eq-sink-wrap");
+const eqOutputDevice = byId("eq-output-device");
+
+let tempoPitchEstado = normalizarTempoETom(readStored(TEMPO_PITCH_KEY, { velocidade: 1, manterTomOriginal: true }));
+let vtrEstudioRafId = 0;
+let vtrEstudioUltimoMs = 0;
+let tokenFilaContextual = 0;
+let ordemDeEntradaDaFila = [];
+
+let waveformBarrasAtual = gerarWaveformDaFaixa("roquetify", 48);
+let waveformFracaoAtual = 0;
+let ondaFaseAtual = 0;
+let ondaAmplitudeAtual = 0;
+let ondaRafId = 0;
+let ondaUltimoMs = 0;
+
+function pintarWaveformNoCanvas(canvas, _barras, fracao) {
+  if (!canvas || typeof canvas.getContext !== "function") return;
+  const tema = document.documentElement?.dataset?.theme ?? "";
+  const temaClaro = tema === "hazy" || tema === "paper" || tema === "mint";
+  const corMarca = (getComputedStyle?.(document.documentElement)?.getPropertyValue("--brand") || "").trim() || "#1ed760";
+  const f = Math.max(0, Math.min(1, Number(fracao) || 0));
+
+  const estLoop = loopAB.estado();
+  const durAtual = typeof activeDuration === "function" ? Number(activeDuration()) : 0;
+  const temLoopNaBarra = estLoop.a !== null && Number.isFinite(durAtual) && durAtual > 0;
+  const fA = temLoopNaBarra ? Math.max(0, Math.min(1, estLoop.a / durAtual)) : null;
+  const fB = temLoopNaBarra && estLoop.b !== null ? Math.max(0, Math.min(1, estLoop.b / durAtual)) : null;
+  const fHover = typeof waveformHoverFracao === "number" ? Math.max(0, Math.min(1, waveformHoverFracao)) : null;
+  const variante = canvas === vtrWaveform
+    ? "vitrine"
+    : (document.body?.classList?.contains("is-mini-player") ? "mini" : "dock");
+
+  desenharBarraOndulada(canvas, {
+    progresso: f,
+    fase: ondaFaseAtual,
+    amplitude: ondaAmplitudeAtual,
+    corMarca,
+    temaClaro,
+    hoverRatio: fHover,
+    loopA: fA,
+    loopB: fB,
+    variante,
+  });
+}
+
+function sincronizarAnimacaoDaBarraOndulada() {
+  const reduzido = typeof movimentoReduzido === "function" && movimentoReduzido();
+  const tocando = document.body?.classList?.contains("is-tocando") === true && !document.hidden && !reduzido;
+  if (reduzido) {
+    if (ondaRafId) {
+      cancelAnimationFrame(ondaRafId);
+      ondaRafId = 0;
+    }
+    ondaAmplitudeAtual = 0;
+    pintarWaveforms();
+    return;
+  }
+  if (!tocando && ondaAmplitudeAtual <= 0.015) {
+    if (ondaRafId) {
+      cancelAnimationFrame(ondaRafId);
+      ondaRafId = 0;
+    }
+    ondaAmplitudeAtual = 0;
+    pintarWaveforms();
+    return;
+  }
+  if (ondaRafId || typeof requestAnimationFrame !== "function") return;
+  ondaUltimoMs = performance.now();
+  const passoOnda = (agora) => {
+    const dt = Math.min(0.08, Math.max(0.004, (agora - ondaUltimoMs) / 1000));
+    ondaUltimoMs = agora;
+    const alvo = (document.body?.classList?.contains("is-tocando") === true && !document.hidden && !(typeof movimentoReduzido === "function" && movimentoReduzido())) ? 1 : 0;
+    ondaAmplitudeAtual += (alvo - ondaAmplitudeAtual) * Math.min(1, dt * 8.5);
+    if (ondaAmplitudeAtual > 0.015) {
+      ondaFaseAtual = (ondaFaseAtual + dt * 3.1) % (Math.PI * 200);
+    }
+    pintarWaveforms();
+    if (alvo === 0 && ondaAmplitudeAtual <= 0.015) {
+      ondaAmplitudeAtual = 0;
+      ondaRafId = 0;
+      pintarWaveforms();
+      return;
+    }
+    ondaRafId = requestAnimationFrame(passoOnda);
+  };
+  ondaRafId = requestAnimationFrame(passoOnda);
+}
+
+function pintarWaveforms(fracao = waveformFracaoAtual) {
+  waveformFracaoAtual = Math.max(0, Math.min(1, Number(fracao) || 0));
+  pintarWaveformNoCanvas(playerWaveform, waveformBarrasAtual, waveformFracaoAtual);
+  pintarWaveformNoCanvas(vtrWaveform, waveformBarrasAtual, waveformFracaoAtual);
+}
+
+function atualizarWaveformDaFaixa(item) {
+  const semente = `${item?.id ?? ""}|${item?.name ?? item?.title ?? "roquetify"}|${item?.creator ?? ""}`;
+  waveformBarrasAtual = gerarWaveformDaFaixa(semente, 48);
+  pintarWaveforms(waveformFracaoAtual);
+}
+
+let gleamRafId = 0;
+let gleamInicioMs = 0;
+function atualizarGleamDoDock(carregando) {
+  if (!playerGleam) return;
+  if (!carregando) {
+    if (gleamRafId) {
+      cancelAnimationFrame(gleamRafId);
+      gleamRafId = 0;
+    }
+    playerGleam.hidden = true;
+    return;
+  }
+  playerGleam.hidden = false;
+  if (movimentoReduzido() || typeof requestAnimationFrame !== "function") {
+    playerGleam.style.setProperty("--gleam-x", "0.5");
+    playerGleam.style.setProperty("--gleam-opacidade", "0.75");
+    return;
+  }
+  if (gleamRafId) return;
+  gleamInicioMs = performance.now();
+  const passo = (agora) => {
+    if (playerGleam.hidden) {
+      gleamRafId = 0;
+      return;
+    }
+    const t = (agora - gleamInicioMs) / 1000;
+    const pos = posicaoDoBrilho(t);
+    const opacidade = 0.35 + 0.65 * brilhoEm(0.5, pos);
+    playerGleam.style.setProperty("--gleam-x", pos.toFixed(4));
+    playerGleam.style.setProperty("--gleam-opacidade", opacidade.toFixed(3));
+    gleamRafId = requestAnimationFrame(passo);
+  };
+  gleamRafId = requestAnimationFrame(passo);
+}
+
 function definirProgresso(valor) {
   if (!playerProgress) return;
   const v = String(valor);
@@ -475,6 +695,7 @@ function definirProgresso(valor) {
   const n = Number(v);
   const fracao = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
   playerProgress.style.setProperty("--progresso", `${fracao}%`);
+  pintarWaveforms(fracao / 100);
 }
 
 const playerVolume = byId("player-volume");
@@ -784,6 +1005,7 @@ let modoDaLetra = (() => {
 })();
 const letraQuerida = () => modoDaLetra !== "nunca";
 let sleepTimeout;
+let temporizadorDeSono = null;
 let saveSessionTimer;
 let lastSessionSecond = -1;
 // ===========================================================================
@@ -1538,10 +1760,19 @@ function writeRecent(items) {
   renderRecent();
 }
 
-function addRecentSearch(query) {
-  const cleanQuery = query.trim();
+let buscaRunId = 1;
+let ultimaBuscaCoalescida = null;
+function addRecentSearch(query, { digitando = true } = {}) {
+  const cleanQuery = String(query ?? "").trim();
   if (cleanQuery.length < 2) return;
-  writeRecent([cleanQuery, ...readRecent().filter((entry) => normalizeText(entry) !== normalizeText(cleanQuery))]);
+  const resultado = registrarBuscaCoalescida(readRecent(), cleanQuery, {
+    runId: buscaRunId,
+    digitando,
+    ultimoRegistrado: ultimaBuscaCoalescida,
+    limite: 8,
+  });
+  ultimaBuscaCoalescida = resultado.ultimoRegistrado;
+  writeRecent(resultado.historico);
 }
 
 function itemInitials(item) {
@@ -1640,69 +1871,22 @@ function videoIdDoItem(item) {
 }
 
 function arteParaItem(alvo) {
-  const direta = String(alvo?.artworkUrl ?? "").trim();
-  if (direta && direta !== "./icons/roquetify.svg") return direta;
-  if (typeof arteComHeranca === "function") {
-    const herdada = arteComHeranca(alvo, knownTracks());
-    if (herdada && herdada !== "./icons/roquetify.svg") return herdada;
-  }
-  const videoId = String(alvo?.videoId ?? "").trim();
-  if (videoId && /^[\w-]{6,}$/.test(videoId)) {
-    // *A MAIOR disponivel primeiro.* *As menores sao a rede — ver o
-    // `addEventListener("error")` do `aplicarCapa`, que faz a cascata.*
-    return capaDoVideoYoutube(videoId, 0);
-  }
+  const resolvida = resolverCapaSincrona(alvo, [knownTracks()]);
+  if (ehUrlDeCapaValida(resolvida)) return resolvida;
+  const videoId = videoIdDoItem(alvo);
+  if (videoId) return capaDoVideoYoutube(videoId, 0);
   return "";
 }
 
 function artworkFor(item, className = "cover") {
   const container = document.createElement("div");
   container.className = className;
-  // =====================================================================
-  // 2026-10-27 - A HERANCA SO' CORRIA QUANDO JA' NAO ERA PRECISA
-  // =====================================================================
-  // *Era `if (item.artworkUrl) { ... } else { iniciais }`.* *E o `aplicarCapa`
-  // — *que ja' tem a heranca por nome e artista dentro* — *so' era chamado
-  // DENTRO do `if`. Logo, quando a arte FALTAVA, ninguem a procurava.*
-  //
-  // ***Um circulo: a heranca so' corria quando ja' nao era precisa.***
-  //
-  // *MEDIDO no print do operador:* *o cartao «Eu» do Inicio mostrava o «E» —
-  // *o `art-fallback` — enquanto a mesma faixa tinha capa em todos os outros
-  // sitios.*
-  //
-  // *A URL e' decidida ANTES do `if`, com a heranca E o `videoId` incluidos.*
-  // *MEDIDO em 2026-10-28:* *sem esta funcao, o cartao da Home mostrava as
-  // iniciais enquanto o do Recentes mostrava a capa — *a mesma faixa, o mesmo
-  // `videoId`, dois desenhos diferentes.*
-  //
-  // ***E A GUARDA `typeof … === "function"` ANULOU A CURA.*** *MEDIDO com um
-  // espiao injectado antes de todos os modulos:*
-  //
-  //     os 2 `.art-fallback` criados ... «F(» e «MO»   <<< as iniciais voltaram
-  //     94 `src` escritos · comYtimg: 0                 <<< a capa nunca foi usada
-  //
-  // *O `arteParaItem` esta' declarado **depois** do `artworkFor` neste ficheiro,*
-  // *e o `artworkFor` corre **durante a avaliacao do modulo** — *antes de a
-  // declaracao ser avaliada.* *O `typeof` devolvia `"undefined"`, e o `else`
-  // mandava para as iniciais.*
-  //
-  // ***A guarda saiu.*** *Uma funcao declarada no modulo existe quando for
-  // chamada a' seria — *e se um dia nao existir, o erro tem de aparecer, nao ser
-  // escondido atras de um fallback que parece funcionar.*
   const arte = arteParaItem(item);
-  if (arte && arte !== "./icons/roquetify.svg") {
-    const image = document.createElement("img");
-    image.alt = `Capa de ${item.name}`;
-    image.loading = "lazy";
-    aplicarCapa(image, arte, item);
-    container.append(image);
-  } else {
-    const fallback = document.createElement("span");
-    fallback.className = "art-fallback";
-    fallback.textContent = itemInitials(item);
-    container.append(fallback);
-  }
+  const image = document.createElement("img");
+  image.alt = `Capa de ${item?.name ?? "faixa"}`;
+  image.loading = "lazy";
+  aplicarCapa(image, arte, item);
+  container.append(image);
   return container;
 }
 
@@ -1727,174 +1911,22 @@ function artworkFor(item, className = "cover") {
  */
 function aplicarCapa(image, url, item = {}) {
   if (!image) return;
-  // =====================================================================
-  // 2026-10-27 - A HERANCA PASSA A ANDAR COM A FUNCAO
-  // =====================================================================
-  // *Os SETE sitios que chamam `aplicarCapa` passavam `item.artworkUrl` cru:*
-  //
-  //     L1363  L1974  L2919  L4091  L4447  L5186 ...
-  //
-  // *e por isso a faixa que existe em DUAS entradas do catalogo — uma com arte
-  // e outra sem — mostrava o icone em TODOS eles. Corrigir os sete seria o
-  // `#301` pela enesima vez.*
-  //
-  // ***A heranca desce para dentro da funcao:*** *cada chamada herda sem
-  // saber. O `knownTracks()` so corre quando a `url` esta vazia — o caso raro.*
-  // =====================================================================
-  if (!url && item && typeof arteComHeranca === "function") {
-    const herdada = arteComHeranca(item, knownTracks());
-    if (herdada && herdada !== "./icons/roquetify.svg") url = herdada;
-  }
-  // =====================================================================
-  // 2026-10-28 - A CAPA DO `youtube-music`: O `videoId` QUE NINGUEM USAVA
-  // =====================================================================
-  // *O operador, com print:* ***«problemas nas capas dnv».*** *Na imagem, 2 de 4
-  // cartoes mostram o **inicio do nome em letras grandes** — *«F(» e «MO».*
-  //
-  // ***MEDIDO:*** *das 50 reproducoes, **46 tem arte e 4 nao.*** *E as quatro
-  // sem arte tem `source: "youtube-music"` — *a fonte que **nao devolve
-  // `artworkUrl`**.*
-  //
-  // ***Mas o `videoId` está guardado*** *(«6uoV84tbZPs», «6I0GXY_zAJw»,
-  // «GJNqAnMy_mM»), e o YouTube serve a capa por ele — *sem chave, sem resolver,
-  // num URL fixo:* `https://i.ytimg.com/vi/<id>/mqdefault.jpg`.*
-  //
-  // *A ordem que fica, e porquê:*
-  //
-  //     1. a `url` ...................... *a arte verdadeira, quando existe*
-  //     2. a heranca (`arteComHeranca`) .. *a mesma faixa noutra entrada*
-  //     3. ***o `videoId`*** ............. *a capa do video — é a mesma*
-  //     4. o icone -> as iniciais ........ *o ultimo recurso*
-  //
-  // *Isto conserta **as quatro que já estao no historico** e **as novas**, num
-  // sitio so'. A alternativa (gravar a arte no ingest) nao consertaria as que
-  // ja' la' estao.*
-  // =====================================================================
-  if (!url && item) {
-    const videoId = videoIdDoItem(item);
-    if (videoId) {
-      // *A MAIOR variante primeiro (2026-11-01).* *O `mqdefault` era 320x180 e
-      // aparecia pixelizado no destaque; a cascata do handler de erro desce um
-      // degrau quando a `maxresdefault` nao existe para aquele video.*
-      url = capaDoVideoYoutube(videoId, 0);
-    }
-  }
-  // ------------------------------------------------------------------
-  // ***A CAPA DO VIDEO NUNCA CHEGAVA AO `artworkFor`*** (2026-10-28)
-  // ------------------------------------------------------------------
-  // *MEDIDO:* *as duas faixas do print («fumaca», «Me Orienta») tinham o
-  // **mesmo id e o mesmo `videoId`** no historico e no cartao da Home*
-  // *(`IGUAIS: true`) — *mas no **Recentes** a capa aparecia e na Home **nao**.*
-  //
-  // ***A causa:*** *o `artworkFor()` decide a arte **antes** de chamar o
-  // `aplicarCapa`:*
-  //
-  //     const arte = item?.artworkUrl || arteComHeranca(item, …);
-  //     if (arte) { …aplicarCapa… } else { …as iniciais… }
-  //
-  // *Quem nao tem `artworkUrl` cai nas **iniciais** — *e o `videoId`, que agora
-  // o `aplicarCapa` sabe usar, **nunca era tentado**.*
-  //
-  // ***E' o mesmo circulo do comentario de 27/10*** *— *«a heranca so' corria
-  // quando ja' nao era precisa»* — *com outra letra.*
-  //
-  // *A cura: a funcao abaixo, usada pelos **dois** — *uma regra, um sitio.*
-  // ------------------------------------------------------------------
-  // *A declaracao estava aqui, e foi **movida para cima** (antes do
-  // `artworkFor`) — *a razao esta' escrita la'.*
-  // ------------------------------------------------------------------
-  // O Audius serve a MESMA capa em varios nos, e um deles pode estar fora.
-  // ------------------------------------------------------------------
-  //
-  // Medido: a busca por "bk" mostrou uma capa vinda de
-  // `cn1.mainnet.audiusindex.org` que respondia 503, enquanto o MESMO cid
-  // respondia 200 com 13828 bytes identicos em `creatornode2.audius.co` e
-  // `discoveryprovider.audius.co`.
-  //
-  // O servidor ja reescreve a capa do Audius para o host dele (ver
-  // `audiusArtwork` em providers.js), mas um unico host continua sendo um
-  // unico ponto de falha. Aqui o navegador tenta os proximos antes de
-  // desistir —” e so entao cai nas iniciais.
-  //
-  // A lista vem do proprio caminho: `/content/{cid}/...` e padronizado, so
-  // o host muda. Quando a URL nao e do Audius, a lista tem um item so e o
-  // comportamento e exatamente o de antes.
-  const conteudo = String(url ?? "").match(/^https?:\/\/([^/]+)(\/content\/.+)$/);
-  const tentativas = conteudo
-    ? ["creatornode2.audius.co", "creatornode.audius.co", conteudo[1]].map(
-        (host) => `https://${host}${conteudo[2]}`
-      )
-    : [];
-  // =====================================================================
-  // 2026-11-01 — A CASCATA DAS VARIANTES DO YOUTUBE (`mqdefault` -> maior)
-  // =====================================================================
-  // *O `mqdefault` era o **unico** degrau do `youtube-music`, e quando ele
-  // falhava o `error` caia directo nas iniciais.*
-  //
-  // ***MEDIDO:*** *a mini-capa do player ficou sem imagem — *e' o
-  // `fallback.replaceWith` a correr, nao um bug de CSS.*
-  //
-  // ---------------------------------------------------------------------------
-  // A LISTA, E PORQUE ELA COMECA PELA `url`
-  // ---------------------------------------------------------------------------
-  // ***O primeiro `src` tem de ser a `url` que o chamador escolheu.*** *Se a
-  // lista comecar numa alternativa, a escolha do chamador fica saltada -- e a
-  // `maxresdefault` que o `arteParaItem` pediu nunca chegava a ser tentada.*
-  //
-  // *A ORDEM e' descendente: quem ja' pediu a `maxresdefault` desce para
-  // `sddefault`, depois `hq`, depois `mq`. O `mqdefault` esta' no fim porque
-  // **existe sempre** -- e' a ultima rede antes das iniciais.*
-  const lista = conteudo ? tentativas.slice() : [];
-  if (!conteudo) {
-    if (url) lista.push(url);
-    const videoIdDaCapa = videoIdDoItem(item);
-    const varianteAtual = String(url ?? "").match(/\/vi\/[\w-]+\/(\w+)\.jpg/);
-    if (videoIdDaCapa && varianteAtual) {
-      const inicio = Math.max(0, VARIANTES_DA_CAPA_DO_YOUTUBE.indexOf(varianteAtual[1]) + 1);
-      for (let i = inicio; i < VARIANTES_DA_CAPA_DO_YOUTUBE.length; i += 1) {
-        const seguinte = capaDoVideoYoutube(videoIdDaCapa, i);
-        if (seguinte && !lista.includes(seguinte)) lista.push(seguinte);
+  const base = item && typeof item === "object" ? item : {};
+  const alvo = ehUrlDeCapaValida(url) ? { ...base, artworkUrl: url } : base;
+  vincularImagemDeCapa(image, alvo, {
+    colecoes: [knownTracks()],
+    onResolvida: (urlResolvida) => {
+      if (ehUrlDeCapaValida(urlResolvida) && item && typeof item === "object" && !Object.isFrozen(item) && !ehUrlDeCapaValida(item.artworkUrl)) {
+        item.artworkUrl = urlResolvida;
       }
-    }
-  }
-  let proxima = conteudo ? 1 : 0;
-  image.addEventListener("error", () => {
-    // replaceWith so' funciona se a imagem ainda estiver no documento.
-    if (!image.isConnected) return;
-    // Ainda ha um no do Audius ou uma variante do YouTube para tentar?
-    if (proxima < lista.length) {
-      image.src = lista[proxima++];
-      return;
-    }
-    const fallback = document.createElement("span");
-    fallback.className = "art-fallback";
-    fallback.textContent = itemInitials(item);
-    image.replaceWith(fallback);
+    },
   });
-  image.src = lista[0] || "./icons/roquetify.svg";
 }
 
-/**
- * 2026-10-27 - A CAPA QUE FALTA HERDA A DE UMA FAIXA IGUAL
- *
- * MEDIDO (sondas/a-faixa-atual-tem-capa.mjs): a fila tinha 24 faixas, 23
- * com arte, e a unica sem arte era a que estava a tocar. Sao DUAS entradas
- * do catalogo com o mesmo nome, e a que tocou e a que nao tem artworkUrl.
- *
- *     [arte]  Eu  .../4df1597...
- *     [SEM ]  Eu  ./icons/roquetify.svg      <- a que tocava
- *
- * O app.js ja procurava uma arte qualquer nas faixas (L3722, L3976), mas
- * nao pela faixa IGUAL. Aqui a procura e pelo nome E artista, e so entao se
- * cai no icone. NAO substitui o aplicarCapa - ele continua a tratar dos
- * nos do Audius e do fallback das iniciais; esta so escolhe a URL de partida.
- */
 function arteComHeranca(item, irmas = []) {
   if (!item) return "./icons/roquetify.svg";
-  if (item.artworkUrl) return item.artworkUrl;
-  const igual = (Array.isArray(irmas) ? irmas : []).find((f) => f?.artworkUrl
-    && f.name === item.name && f.creator === item.creator);
-  return igual?.artworkUrl || "./icons/roquetify.svg";
+  const resolvida = resolverCapaSincrona(item, [irmas, knownTracks()]);
+  return ehUrlDeCapaValida(resolvida) ? resolvida : "./icons/roquetify.svg";
 }
 
 function isFavorite(id) {
@@ -2260,8 +2292,9 @@ function restorePlaybackSession() {
   restoredPlayback = { key: occurrenceKey(restored.currentTrack), position: restored.position };
   pintarOPlayDeTodos("play", "Continuar");
   playerDock.hidden = false;
-  playerArt.src = arteComHeranca(restored.currentTrack, queueTracks);
   playerArt.alt = `Capa de ${restored.currentTrack.name}`;
+  aplicarCapa(playerArt, restored.currentTrack.artworkUrl, restored.currentTrack);
+  atualizarWaveformDaFaixa(restored.currentTrack);
   playerTitle.textContent = restored.currentTrack.name;
   playerArtist.textContent = `${restored.currentTrack.creator} · ${nomeDaFonte(restored.currentTrack)}`;
   playerSource.href = restored.currentTrack.externalUrl || "https://audius.co";
@@ -3075,13 +3108,100 @@ function comIcone(botao, nomeDoIcone, texto) {
   return botao;
 }
 
+function criarSetaDeCarrossel(direcao, rotulo, pathD) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `carrossel-nav carrossel-nav--${direcao}`;
+  btn.setAttribute("aria-label", rotulo);
+  btn.title = rotulo;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathD);
+  svg.append(path);
+  btn.append(svg);
+  return btn;
+}
+
+function tocarFaixaDeLista(item, fallbackQueue = visiblePlayableTracks) {
+  if (!item) return;
+  const visao = parseRoute()?.view ?? "";
+  if (visao === "search" || visao === "home") {
+    return iniciarFilaContextualParaFaixa(item);
+  }
+  return playTrack(item, fallbackQueue);
+}
+
+function iniciarFilaContextualParaFaixa(item) {
+  const meuToken = ++tokenFilaContextual;
+  const promessaTocar = playTrack(item, [item]);
+  if (!item) return promessaTocar;
+  const idDoArtista = String(item.artistRemoteId ?? "").trim();
+  const artista = String(item.creator ?? "").trim();
+  const titulo = String(item.name ?? "").trim();
+  const duracao = Math.round(Number(item.durationSeconds ?? item.duration) || 0);
+  if (idDoArtista || artista || titulo) {
+    void (async () => {
+      try {
+        const params = new URLSearchParams();
+        if (idDoArtista) params.set("artistId", idDoArtista);
+        if (artista) params.set("artist", artista);
+        if (titulo) params.set("track", titulo);
+        if (duracao > 0) params.set("duration", String(duracao));
+        params.set("limit", "32");
+        const resp = await fetch(`/api/music-related?${params.toString()}`, {
+          headers: { accept: "application/json" },
+        });
+        if (!resp.ok || meuToken !== tokenFilaContextual) return;
+        const dados = await resp.json();
+        if (meuToken !== tokenFilaContextual) return;
+        const faixaEmFoco = currentTrack ?? pendingTrack;
+        if (!faixaEmFoco || faixaEmFoco.id !== item.id) return;
+        // Respeita se o usuario ja montou outra fila manualmente neste meio tempo.
+        if (queueTracks.length > 2) return;
+        const recebidas = Array.isArray(dados?.items) ? dados.items : [];
+        const filtradas = deduplicarGravacoesEquivalentes(
+          filtrarNaoBloqueados(recebidas, bloqueiosEstado),
+          { colapsarPorTitulo: true }
+        );
+        const { acrescentar } = escolherRelacionadas({
+          itens: filtradas,
+          fila: queueTracks,
+          historico: [],
+          limite: 24,
+        });
+        if (!acrescentar.length || meuToken !== tokenFilaContextual) return;
+        const antesLen = queueTracks.length;
+        queueTracks = withOccurrences([...queueTracks, ...acrescentar]);
+        const novas = queueTracks.slice(antesLen);
+        if (shuffleEnabled && Array.isArray(queueBeforeShuffle)) {
+          queueBeforeShuffle = [...queueBeforeShuffle, ...novas];
+        }
+        renderQueue();
+        savePlaybackSession();
+        vitrine?.atualizarFila?.();
+      } catch {
+        // Silencioso: a faixa escolhida ja esta tocando; sem rede fica apenas ela.
+      }
+    })();
+  }
+  return promessaTocar;
+}
+
 function createPlayButton(item, label = "Ouvir") {
   const button = document.createElement("button");
   button.className = "play-button";
   button.type = "button";
   // **O `play` desenhado** - *era so a palavra «Ouvir».*
   comIcone(button, "play", label);
-  button.addEventListener("click", () => playTrack(item, visiblePlayableTracks));
+  button.addEventListener("click", () => tocarFaixaDeLista(item, visiblePlayableTracks));
   return button;
 }
 
@@ -3369,6 +3489,7 @@ function pedirTextoSimples(titulo, valorInicial, aoConfirmar) {
   if (tituloEl) tituloEl.textContent = titulo;
   if (erro) erro.textContent = "";
   campo.value = valorInicial ?? "";
+  dialogo.dataset.modo = "texto-simples";
 
   const aoSubmeter = (evento) => {
     if (evento.submitter?.value === "cancelar") return;
@@ -3378,8 +3499,11 @@ function pedirTextoSimples(titulo, valorInicial, aoConfirmar) {
     dialogo.close();
     aoConfirmar(texto);
   };
-  dialogo.addEventListener("submit", aoSubmeter, { once: true });
-  dialogo.addEventListener("close", () => dialogo.removeEventListener("submit", aoSubmeter), { once: true });
+  dialogo.addEventListener("submit", aoSubmeter);
+  dialogo.addEventListener("close", () => {
+    dialogo.removeEventListener("submit", aoSubmeter);
+    delete dialogo.dataset.modo;
+  }, { once: true });
 
   dialogo.showModal();
   campo.focus();
@@ -4008,7 +4132,7 @@ function openTrackMenu(event, item, sourceQueue = visiblePlayableTracks) {
   // Agora o rótulo nomeia o destino real (Curtidas) e as ações de playlist
   // ganham um separador visual, para não competirem com o like.
   const actions = [
-    action("Ouvir agora", () => playTrack(item, sourceQueue)),
+    action("Ouvir agora", () => tocarFaixaDeLista(item, sourceQueue)),
     // =======================================================================
     // AS TRES POSICOES NA FILA — em vez de so "adicionar ao fim"
     // =======================================================================
@@ -4140,6 +4264,19 @@ function openTrackMenu(event, item, sourceQueue = visiblePlayableTracks) {
     actions.push(infoDeFontes(item.fontes));
   }
 
+  actions.push(separator());
+  actions.push(action("Não tocar esta faixa", () => {
+    persistirBloqueios(bloquearFaixa(bloqueiosEstado, item));
+    notify(`"${item.name}" adicionada aos bloqueados.`);
+    if (currentTrack && sameOccurrence(currentTrack, item)) playAdjacent(1);
+  }));
+  if (item.creator) {
+    actions.push(action(`Bloquear artista (${item.creator})`, () => {
+      persistirBloqueios(bloquearArtista(bloqueiosEstado, item.creator));
+      notify(`Artista "${item.creator}" bloqueado.`);
+      if (currentTrack && estaBloqueado(bloqueiosEstado, currentTrack)) playAdjacent(1);
+    }));
+  }
   if (item.externalUrl) actions.push(action(`Abrir na ${item.sourceLabel ?? "fonte"}`, () => window.open(item.externalUrl, "_blank", "noopener")));
   abrirOMenuDeContexto(actions, event);
 }
@@ -4243,13 +4380,122 @@ function makeAlbumCard(item) {
   artist.textContent = item.creator;
   copy.append(title, artist);
   card.append(copy);
-  if (item.streamUrl) {
+  if (item.streamUrl || item.type === "artists") {
     const actions = document.createElement("div");
     actions.className = "card-actions";
-    actions.append(createPlayButton(item, "Ouvir"), createQueueButton(item));
+    if (item.streamUrl) {
+      actions.append(createPlayButton(item, "Ouvir"), createQueueButton(item));
+    }
+    if (item.type === "artists" && item.name) {
+      const btnParecidos = document.createElement("button");
+      btnParecidos.type = "button";
+      btnParecidos.className = "artista-parecidos-btn";
+      btnParecidos.textContent = "Parecidos";
+      btnParecidos.setAttribute("aria-expanded", "false");
+      btnParecidos.setAttribute("aria-label", `Ver artistas parecidos com ${item.name}`);
+      btnParecidos.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void alternarArtistasSimilares(card, item, btnParecidos);
+      });
+      actions.append(btnParecidos);
+    }
     card.append(actions);
   }
   return card;
+}
+
+async function alternarArtistasSimilares(card, artistaItem, botao) {
+  const secao = card?.closest(".content-section");
+  if (!secao || !artistaItem?.name) return;
+  const nome = String(artistaItem.name).trim();
+  const existente = secao.querySelector(".artistas-similares-bloco");
+  if (existente && existente.dataset.artista === nome) {
+    existente.remove();
+    botao?.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (existente) existente.remove();
+  for (const b of secao.querySelectorAll(".artista-parecidos-btn[aria-expanded='true']")) {
+    b.setAttribute("aria-expanded", "false");
+  }
+  botao?.setAttribute("aria-expanded", "true");
+
+  const bloco = document.createElement("div");
+  bloco.className = "artistas-similares-bloco";
+  bloco.dataset.artista = nome;
+
+  const topo = document.createElement("div");
+  topo.className = "artistas-similares-topo";
+  const titulo = document.createElement("strong");
+  titulo.textContent = `Artistas parecidos com ${nome}`;
+  const fechar = document.createElement("button");
+  fechar.type = "button";
+  fechar.className = "artistas-similares-fechar";
+  fechar.textContent = "Fechar";
+  fechar.setAttribute("aria-label", `Fechar artistas parecidos com ${nome}`);
+  fechar.addEventListener("click", () => {
+    bloco.remove();
+    botao?.setAttribute("aria-expanded", "false");
+  });
+  topo.append(titulo, fechar);
+
+  const estado = document.createElement("p");
+  estado.className = "artistas-similares-estado";
+  estado.textContent = "Procurando artistas relacionados…";
+  bloco.append(topo, estado);
+  secao.append(bloco);
+
+  try {
+    const resp = await fetch(`/api/artist-similar?artist=${encodeURIComponent(nome)}`, {
+      headers: { accept: "application/json" },
+    });
+    if (!resp.ok) throw new Error("falha");
+    const dados = await resp.json();
+    if (!bloco.isConnected) return;
+    const lista = Array.isArray(dados?.items) ? dados.items.filter((x) => x?.name && !estaBloqueado(bloqueiosEstado, { name: x.name, creator: x.name })) : [];
+    if (!lista.length) {
+      estado.textContent = "Nenhum artista relacionado encontrado agora.";
+      return;
+    }
+    estado.remove();
+    const wrapSimilares = document.createElement("div");
+    wrapSimilares.className = "carrossel-wrap artistas-similares-wrap";
+    const faixa = document.createElement("div");
+    faixa.className = "artistas-similares-faixa";
+    faixa.setAttribute("role", "list");
+    for (const rel of lista.slice(0, 12)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "artista-similar-card";
+      btn.setAttribute("role", "listitem");
+      btn.setAttribute("aria-label", `Buscar músicas de ${rel.name}`);
+      const img = document.createElement("img");
+      img.alt = `Foto de ${rel.name}`;
+      img.loading = "lazy";
+      aplicarCapa(img, rel.artworkUrl, { name: rel.name, creator: rel.name });
+      const rotulo = document.createElement("strong");
+      rotulo.textContent = rel.name;
+      btn.append(img, rotulo);
+      if (Number(rel.fans) > 0) {
+        const sub = document.createElement("small");
+        sub.textContent = `${Number(rel.fans).toLocaleString("pt-BR")} fãs`;
+        btn.append(sub);
+      }
+      btn.addEventListener("click", () => {
+        navigateSearch(rel.name, "all");
+      });
+      faixa.append(btn);
+    }
+    const btnPrevSim = criarSetaDeCarrossel("prev", `Rolar artistas parecidos com ${nome} para a esquerda`, "M10 3.25 5.25 8 10 12.75");
+    const btnNextSim = criarSetaDeCarrossel("next", `Rolar artistas parecidos com ${nome} para a direita`, "M6 3.25 10.75 8 6 12.75");
+    ligarNavegacaoDoCarrossel(faixa, btnPrevSim, btnNextSim);
+    wrapSimilares.append(btnPrevSim, faixa, btnNextSim);
+    bloco.append(wrapSimilares);
+  } catch {
+    if (bloco.isConnected) {
+      estado.textContent = "Não foi possível carregar artistas parecidos agora.";
+    }
+  }
 }
 
 function makeCard(item) {
@@ -4335,7 +4581,7 @@ function makeTrackRow(item, index) {
   number.dataset.index = String(index + 1);
   number.textContent = String(index + 1);
   number.disabled = !item.streamUrl;
-  number.addEventListener("click", () => playTrack(item, visiblePlayableTracks));
+  number.addEventListener("click", () => tocarFaixaDeLista(item, visiblePlayableTracks));
   const image = document.createElement("img");
   aplicarCapa(image, item.artworkUrl, item);
   image.alt = "";
@@ -4403,10 +4649,10 @@ function makeTrackRow(item, index) {
     row.addEventListener("click", (evento) => {
       // *Se o toque foi num controlo, ele trata de si.*
       if (evento.target.closest("button, a, input, select, textarea")) return;
-      playTrack(item, visiblePlayableTracks);
+      tocarFaixaDeLista(item, visiblePlayableTracks);
     });
     // *O duplo clique continua -- no desktop nao faz mal.*
-    row.addEventListener("dblclick", () => playTrack(item, visiblePlayableTracks));
+    row.addEventListener("dblclick", () => tocarFaixaDeLista(item, visiblePlayableTracks));
     row.addEventListener("contextmenu", (event) => openTrackMenu(event, item));
   }
   return row;
@@ -4848,6 +5094,9 @@ function montarSecaoDaHome(titulo, subtitulo, itens) {
   // *«`scroll-behavior` — avoid nested scroll regions that interfere with the
   // main scroll»* *e* *«content-priority — show core content first».*
   // =========================================================================
+  const wrap = document.createElement("div");
+  wrap.className = "carrossel-wrap";
+
   const carrossel = document.createElement("div");
   carrossel.className = "carrossel-horizontal";
   // *`role="list"`: *um leitor de tela anuncia «lista, 12 itens».*
@@ -4857,8 +5106,81 @@ function montarSecaoDaHome(titulo, subtitulo, itens) {
     cartao.setAttribute("role", "listitem");
     return cartao;
   }));
-  secao.append(cabeca, carrossel);
+
+  const btnPrev = criarSetaDeCarrossel("prev", `Rolar ${titulo} para a esquerda`, "M10 3.25 5.25 8 10 12.75");
+  const btnNext = criarSetaDeCarrossel("next", `Rolar ${titulo} para a direita`, "M6 3.25 10.75 8 6 12.75");
+
+  ligarNavegacaoDoCarrossel(carrossel, btnPrev, btnNext);
+  wrap.append(btnPrev, carrossel, btnNext);
+  secao.append(cabeca, wrap);
   return secao;
+}
+
+function ligarNavegacaoDoCarrossel(carrossel, btnPrev, btnNext) {
+  if (!carrossel) return;
+  const atualizarLimites = () => {
+    const maxScroll = Math.max(0, carrossel.scrollWidth - carrossel.clientWidth);
+    const semRolagem = maxScroll <= 4;
+    carrossel.parentElement?.classList?.toggle("sem-rolagem", semRolagem);
+    const noInicio = semRolagem || carrossel.scrollLeft <= 6;
+    const noFim = semRolagem || carrossel.scrollLeft >= maxScroll - 6;
+    if (btnPrev) {
+      btnPrev.disabled = noInicio;
+      btnPrev.classList.toggle("is-limite", noInicio);
+    }
+    if (btnNext) {
+      btnNext.disabled = noFim;
+      btnNext.classList.toggle("is-limite", noFim);
+    }
+  };
+
+  const rolarPor = (sinal) => {
+    const passo = Math.max(240, Math.round((carrossel.clientWidth || 480) * 0.60));
+    const comportamento = movimentoReduzido() ? "auto" : "smooth";
+    carrossel.scrollBy?.({ left: sinal * passo, behavior: comportamento });
+  };
+
+  btnPrev?.addEventListener("click", () => rolarPor(-1));
+  btnNext?.addEventListener("click", () => rolarPor(1));
+  carrossel.addEventListener("scroll", atualizarLimites, { passive: true });
+
+  let arrasteAtivo = false;
+  let arrasteInicioX = 0;
+  let arrasteScrollInicio = 0;
+  let arrastou = false;
+  carrossel.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "mouse" || ev.button !== 0) return;
+    if (ev.target?.closest?.("button, a, input, select")) return;
+    arrasteAtivo = true;
+    arrastou = false;
+    arrasteInicioX = ev.clientX;
+    arrasteScrollInicio = carrossel.scrollLeft;
+  });
+  carrossel.addEventListener("pointermove", (ev) => {
+    if (!arrasteAtivo) return;
+    const dx = ev.clientX - arrasteInicioX;
+    if (!arrastou && Math.abs(dx) > 6) {
+      arrastou = true;
+      carrossel.classList.add("is-arrastando");
+    }
+    if (arrastou) {
+      carrossel.scrollLeft = arrasteScrollInicio - dx;
+    }
+  });
+  const encerrarArraste = () => {
+    if (!arrasteAtivo) return;
+    arrasteAtivo = false;
+    carrossel.classList.remove("is-arrastando");
+  };
+  carrossel.addEventListener("pointerup", encerrarArraste);
+  carrossel.addEventListener("pointercancel", encerrarArraste);
+  carrossel.addEventListener("pointerleave", encerrarArraste);
+
+  if (typeof ResizeObserver === "function") {
+    const ro = new ResizeObserver(() => atualizarLimites());
+    ro.observe(carrossel);
+  }
+  requestAnimationFrame(atualizarLimites);
 }
 
 /**
@@ -5090,11 +5412,34 @@ function renderHomeSections() {
   const idsOuvidos = new Set(
     maisOuvidas(historico, { limite: 50 }).map((x) => x.exemplo?.id).filter(Boolean),
   );
-  const sugestoes = homeTracks
-    .filter((item) => item?.streamUrl && item?.name && !idsOuvidos.has(item.id))
-    .slice(0, 12);
+  const sugestoes = filtrarNaoBloqueados(
+    homeTracks.filter((item) => item?.streamUrl && item?.name && !idsOuvidos.has(item.id)),
+    bloqueiosEstado,
+  ).slice(0, 12);
   if (sugestoes.length >= 3) {
     secoes.push(montarSecaoDaHome("Feito para você", "Sugestões novas", sugestoes));
+  }
+
+  // Estantes personalizadas TasteEngine (pedraotify MIT), deduplicadas via fingerprint
+  if (historico.length || curtidas.length) {
+    const estantesGosto = gerarEstantesDeGosto(historico, curtidas, homeTracks);
+    const titulosUsados = new Set(["Suas músicas mais ouvidas", "Seus artistas mais ouvidos", "Feito para você", "Nas suas playlists"]);
+    for (const estante of estantesGosto.slice(0, 2)) {
+      if (!estante?.itens?.length || titulosUsados.has(estante.titulo)) continue;
+      const vistosFp = new Set();
+      const limpos = [];
+      for (const faixa of estante.itens) {
+        if (!faixa?.name || estaBloqueado(bloqueiosEstado, faixa)) continue;
+        const fp = fingerprintDeFaixa(faixa);
+        if (vistosFp.has(fp)) continue;
+        vistosFp.add(fp);
+        limpos.push(faixa);
+      }
+      if (limpos.length >= 2) {
+        titulosUsados.add(estante.titulo);
+        secoes.push(montarSecaoDaHome(estante.titulo, estante.motivo || "Personalizado para o seu gosto", limpos));
+      }
+    }
   }
 
   const prontas = secoes.filter(Boolean);
@@ -5164,6 +5509,7 @@ function montarOTopoDaHome() {
         if (typeof navegar === "function") navegar("#/history");
         else location.hash = "#/history";
       },
+      aplicarArte: (img, item) => aplicarCapa(img, item?.artworkUrl, item),
       atalhos: homeTracks.slice(0, 8).map((item, i) => ({
         // *O `itensPorId` tem de saber estes tambem — *e' de la' que o
         // long-press tira o item inteiro para o `openTrackMenu`.*
@@ -5171,12 +5517,9 @@ function montarOTopoDaHome() {
         id: item.id ?? `atalho-${i}`,
         title: item.name ?? item.title ?? "",
         artworkUrl: item.artworkUrl ?? "",
+        item,
         onClick: () => {
-          // ***`playTrack`, E NAO `tocarItem`.***
-          // *O `tocarItem` nao existe — *a funcao real e' `playTrack(item,
-          // fila)`, a mesma que o botao «Ouvir» do cartao chama (`L3091`).*
-          // *Com o `typeof !== "function"` o clique morria em silencio.*
-          playTrack(item, visiblePlayableTracks);
+          tocarFaixaDeLista(item, visiblePlayableTracks);
         },
       })),
   });
@@ -5320,11 +5663,25 @@ function cardDeLista(lista) {
   // **Então a playlist passa a GUARDAR a capa** (`playlists.mjs:440`, no
   // `playlistDeImport`), e a tela a consulta **antes** de derivar.
   // *A derivação continua, para as playlists que já existiam sem o campo.*
-  const capa = lista.artworkUrl || faixas.find((f) => f?.artworkUrl)?.artworkUrl;
-  if (capa && !curtidas) {
+  const primeiraCapaDasFaixas = faixas.find((f) => f?.artworkUrl)?.artworkUrl;
+  const mosaico = !curtidas && !lista.capaPersonalizada ? selecionarCapasMosaico(faixas) : [];
+  const usarMosaico = mosaico.length === 4 && (!lista.artworkUrl || lista.artworkUrl === primeiraCapaDasFaixas);
+  const capa = lista.artworkUrl || primeiraCapaDasFaixas;
+  if (usarMosaico) {
+    const grade = document.createElement("span");
+    grade.className = "playlist-card-mosaic capa-mosaico-2x2";
+    for (let i = 0; i < 4; i += 1) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      aplicarCapa(img, mosaico[i], faixas[i] ?? lista);
+      grade.append(img);
+    }
+    art.append(grade);
+  } else if (capa && !curtidas) {
     const img = document.createElement("img");
-    aplicarCapa(img, capa, faixas[0]);
     img.alt = "";
+    aplicarCapa(img, capa, faixas[0] ?? lista);
     art.append(img);
   } else {
     // =======================================================================
@@ -5859,6 +6216,7 @@ function criarListaCom(item) {
 function renderLibrary() {
   showView("library");
   input.value = "";
+  renderizarPlaylistsInteligentes();
   renderPlaylistSection();
   // =========================================================================
   // O ROTULO DO FILTRO — escrito A CADA DESENHO, e nao so no clique
@@ -6197,7 +6555,7 @@ function renderLibrary() {
  * duracao daria "40 horas" para quem pulou 400 musicas no primeiro minuto de
  * cada uma — e um numero inventado e pior que numero nenhum.
  */
-function montarStatsDoHistorico(resumo, top, artistas) {
+function montarStatsDoHistorico(resumo, top, artistas, itensBrutos = []) {
   const bloco = document.createElement("section");
   bloco.className = "history-stats";
 
@@ -6246,6 +6604,67 @@ function montarStatsDoHistorico(resumo, top, artistas) {
     periodo.textContent += " A contagem considera as ultimas 5000 reproducoes.";
   }
   bloco.append(periodo);
+
+  const perfil = perfilDeEscuta(Array.isArray(itensBrutos) ? itensBrutos : []);
+  if (perfil.totalReproducoes > 0) {
+    const gradeResumo = document.createElement("div");
+    gradeResumo.className = "stats-resumo-grid";
+    const cartoes = [
+      { label: "Reproduções", valor: String(perfil.totalReproducoes), sub: `${perfil.faixasUnicas} faixas únicas` },
+      { label: "Diversidade", valor: `${perfil.diversidadePct}%`, sub: `${perfil.artistasUnicos} artistas distintos` },
+      {
+        label: "Turno favorito",
+        valor: perfil.turnoDominante?.rotulo ?? "Em formação",
+        sub: perfil.turnoDominante?.faixaHorario ?? "Continue ouvindo",
+      },
+      {
+        label: "Fonte líder",
+        valor: perfil.topFontes[0]?.fonte ?? "Local",
+        sub: perfil.topFontes[0] ? `${perfil.topFontes[0].percentual}% das reproduções` : "Neste dispositivo",
+      },
+    ];
+    for (const c of cartoes) {
+      const card = document.createElement("article");
+      card.className = "stats-cartao";
+      const lbl = document.createElement("span");
+      lbl.className = "stats-cartao-label";
+      lbl.textContent = c.label;
+      const val = document.createElement("strong");
+      val.className = "stats-cartao-valor";
+      val.textContent = c.valor;
+      const sub = document.createElement("small");
+      sub.className = "stats-cartao-sub";
+      sub.textContent = c.sub;
+      card.append(lbl, val, sub);
+      gradeResumo.append(card);
+    }
+    bloco.append(gradeResumo);
+
+    if (perfil.topArtistas.length > 0) {
+      const barrasBloco = document.createElement("div");
+      barrasBloco.className = "stats-barras-bloco";
+      for (const a of perfil.topArtistas) {
+        const linha = document.createElement("div");
+        linha.className = "stats-barra-item";
+        const topo = document.createElement("div");
+        topo.className = "stats-barra-topo";
+        const nome = document.createElement("span");
+        nome.textContent = a.artista;
+        const cont = document.createElement("strong");
+        cont.textContent = a.contagem === 1 ? "1 vez" : `${a.contagem} vezes`;
+        topo.append(nome, cont);
+        const trilha = document.createElement("div");
+        trilha.className = "stats-barra-trilha";
+        const fill = document.createElement("div");
+        fill.className = "stats-barra-preenchimento";
+        fill.style.setProperty("--pct", `${Math.max(4, Math.min(100, a.percentualRelativo))}%`);
+        trilha.append(fill);
+        linha.append(topo, trilha);
+        barrasBloco.append(linha);
+      }
+      bloco.append(barrasBloco);
+    }
+  }
 
   const colunas = document.createElement("div");
   colunas.className = "history-stats-colunas";
@@ -6327,8 +6746,8 @@ function renderHistory() {
   const top = maisOuvidas(items, { limite: 5 });
   const artistas = artistasMaisOuvidos(items, { limite: 5 });
   historyStats.replaceChildren(
-    ...(resumo.reproducoes >= 10 && top.length
-      ? [montarStatsDoHistorico(resumo, top, artistas)]
+    ...(resumo.reproducoes >= 1 && top.length
+      ? [montarStatsDoHistorico(resumo, top, artistas, items)]
       : []),
   );
 
@@ -6795,8 +7214,17 @@ function formatTime(seconds) {
 }
 
 function setQueue(sourceQueue, item) {
+  const mesmaFila = sourceQueue === queueTracks;
   const selected = selectQueueOccurrence(sourceQueue, item);
-  queueTracks = selected.tracks;
+  if (shuffleEnabled && !mesmaFila && selected.tracks.length > 1) {
+    const idxSel = selected.tracks.findIndex((t) => sameOccurrence(t, selected.item));
+    const emb = embaralharFilaPreservandoAtual(selected.tracks, idxSel);
+    queueBeforeShuffle = emb.filaOriginal;
+    queueTracks = emb.filaEmbaralhada;
+  } else {
+    queueTracks = selected.tracks;
+    if (!shuffleEnabled) queueBeforeShuffle = null;
+  }
   renderQueue();
   compatController?.emit("queue_update", queueSnapshot());
   savePlaybackSession();
@@ -6822,6 +7250,10 @@ function addTrackToQueue(item, posicao = POSICOES.FIM) {
     : -1;
   const r = inserirNaFila(queueTracks, { ...item, entryId: undefined }, { posicao, indiceAtual });
   queueTracks = withOccurrences(r.lista);
+  if (shuffleEnabled && Array.isArray(queueBeforeShuffle)) {
+    const modoSync = posicao === POSICOES.A_SEGUIR ? "proxima" : "fim";
+    queueBeforeShuffle = sincronizarAdicaoNoShuffle(queueBeforeShuffle, { ...item }, modoSync);
+  }
   renderQueue();
   compatController?.emit("queue_update", queueSnapshot());
   savePlaybackSession();
@@ -6857,6 +7289,9 @@ function removeTrackFromQueue(id) {
   const key = occurrenceKey(target);
   queueContinuation.cancel();
   queueTracks = queueTracks.filter((item) => occurrenceKey(item) !== key);
+  if (shuffleEnabled && Array.isArray(queueBeforeShuffle)) {
+    queueBeforeShuffle = sincronizarRemocaoNoShuffle(queueBeforeShuffle, target);
+  }
   renderQueue();
   compatController?.emit("queue_update", queueSnapshot());
   savePlaybackSession();
@@ -7038,6 +7473,7 @@ function renderQueue() {
     row.addEventListener("click", () => playTrack(item, queueTracks));
     return row;
   }));
+  if (vitrine?.estaAberta?.()) vitrine.atualizarFila?.();
 }
 
 /**
@@ -7231,12 +7667,15 @@ function renderLyrics(lyrics, fonteDaLetra = "LRCLIB") {
   lyricsLines = [];
   if (lyrics?.instrumental) {
     lyricsStatus.textContent = "Esta faixa é instrumental.";
+    if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+    if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
     return;
   }
-  const synced = parseSyncedLyrics(lyrics?.syncedLyrics);
+  const syncedWord = parseWordSyncedLyrics(lyrics?.syncedLyrics);
+  const synced = syncedWord.length ? syncedWord : parseSyncedLyrics(lyrics?.syncedLyrics);
   const lines = synced.length
     ? synced
-    : String(lyrics?.plainLyrics ?? "").split(/\r?\n/).filter(Boolean).map((text) => ({ time: null, text }));
+    : String(lyrics?.plainLyrics ?? "").split(/\r?\n/).filter(Boolean).map((text) => ({ time: null, text, palavras: [], instrumental: false }));
   if (!lines.length) {
     // =======================================================================
     // O `(6)` DA NONA LISTA — *«nenhuma letra encontrada», e mais nada*
@@ -7302,6 +7741,8 @@ function renderLyrics(lyrics, fonteDaLetra = "LRCLIB") {
       : "A busca da letra falhou — tente de novo",
       lyrics?.naoEncontrada ? "nao-existe" : "falhou");
     lyricsPanel.hidden = true;
+    if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+    if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
     return;
   }
   lyricsStatus.textContent = synced.length
@@ -7312,8 +7753,23 @@ function renderLyrics(lyrics, fonteDaLetra = "LRCLIB") {
   marcarBotaoDeLetra(true, synced.length ? "Letra sincronizada disponível" : "Letra disponível (sem sincronia)");
   lyricsLines = lines.map((line) => {
     const element = document.createElement("p");
-    element.className = "lyrics-line";
-    element.textContent = line.text;
+    const ehInterludio = ehLinhaInstrumental(line);
+    element.className = ehInterludio ? "lyrics-line lyrics-interludio" : "lyrics-line";
+    let wordEls = null;
+    if (ehInterludio) {
+      element.textContent = "• • •";
+      element.setAttribute("aria-label", "Interlúdio instrumental");
+    } else if (Array.isArray(line.palavras) && line.palavras.length > 0) {
+      wordEls = line.palavras.map((palavra, idxP) => {
+        const span = document.createElement("span");
+        span.className = "lyrics-word";
+        span.textContent = idxP < line.palavras.length - 1 ? `${palavra.text} ` : palavra.text;
+        element.append(span);
+        return span;
+      });
+    } else {
+      element.textContent = line.text;
+    }
     if (line.time !== null) {
       element.addEventListener("click", () => {
         seekActive(line.time);
@@ -7321,23 +7777,11 @@ function renderLyrics(lyrics, fonteDaLetra = "LRCLIB") {
       });
     }
     lyricsContent.append(element);
-    return { ...line, element };
+    return { ...line, element, wordEls };
   });
-  // =========================================================================
-  // E A VITRINE FICA SABENDO — senao ela espera para sempre
-  // =========================================================================
-  // O defeito que isto conserta, MEDIDO: a vitrine chamava `atualizar()`, que
-  // copiava a letra — **e a copia rodava ANTES de a letra existir**, porque o
-  // `loadLyrics` e assincrono. Quando a letra chegava, `renderLyrics` escrevia
-  // no painel e **ninguem avisava a vitrine**: ela ficava com "Escolha uma
-  // faixa..." para sempre, e o teste mediu `linhas: 0`.
-  //
-  // > *Copiar antes de buscar, e nunca avisar depois.*
-  //
-  // **Este e o ponto em que a letra PASSA A EXISTIR** — e por isso e aqui que
-  // o aviso tem de sair. O `?.` cobre o caso em que a vitrine ainda nao foi
-  // montada, e o `estaAberta()` evita trabalho quando ela esta fechada.
-  if (vitrine?.estaAberta()) vitrine.atualizar();
+  if (lyricsCopyButton) lyricsCopyButton.disabled = lyricsLines.length === 0;
+  if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+  if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
 }
 
 async function loadLyrics(item = currentTrack) {
@@ -7364,6 +7808,8 @@ async function loadLyrics(item = currentTrack) {
     // nao tem letra no LRCLIB» para uma faixa que TEM (medido em 2026-10-25 com
     // `Blinding Lights`, 40 linhas disponiveis). Uma mensagem, tres causas.
     marcarBotaoDeLetra(false, "A letra está desligada — clique para ligar", "desligada");
+    if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+    if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
     return;
   }
   if (item.isLive) {
@@ -7373,6 +7819,8 @@ async function loadLyrics(item = currentTrack) {
     lyricsContent.replaceChildren();
     lyricsStatus.textContent = "Letras sincronizadas não estão disponíveis para rádios ao vivo.";
     marcarBotaoDeLetra(false, "Rádio ao vivo não tem letra sincronizada", "ao-vivo");
+    if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+    if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
     return;
   }
   if (lyricsTrackId === item.id && lyricsLines.length) return;
@@ -7382,6 +7830,8 @@ async function loadLyrics(item = currentTrack) {
   lyricsLines = [];
   lyricsContent.replaceChildren();
   lyricsStatus.textContent = "Procurando letra…";
+  if (typeof sincronizarBotaoExportarLrc === "function") sincronizarBotaoExportarLrc();
+  if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
   const query = new URLSearchParams({
     track: item.name,
     artist: item.creator,
@@ -7430,7 +7880,10 @@ async function loadLyrics(item = currentTrack) {
       : data.lyrics,
       data?.provider ?? "");
   } catch (error) {
-    if (lyricsTrackId === item.id && error.name !== "AbortError") lyricsStatus.textContent = error.message || "A letra está indisponível.";
+    if (lyricsTrackId === item.id && error.name !== "AbortError") {
+      lyricsStatus.textContent = error.message || "A letra está indisponível.";
+      if (typeof vitrine !== "undefined" && vitrine?.estaAberta()) vitrine.atualizar();
+    }
   }
 }
 
@@ -7554,7 +8007,8 @@ function syncLyrics() {
   const vitrineVisivel = typeof vitrine !== "undefined" && vitrine?.estaAberta();
   if (!painelVisivel && !vitrineVisivel) return;
   if (!lyricsLines.length || lyricsLines[0].time === null) return;
-  const activeIndex = activeTimedLineIndex(lyricsLines, activePosition() + lyricsOffset + .08);
+  const tempoLetra = activePosition() + lyricsOffset + .08;
+  const activeIndex = activeTimedLineIndex(lyricsLines, tempoLetra);
   if (lyricsContent.dataset.activeIndex !== String(activeIndex)) {
     const previous = Number(lyricsContent.dataset.activeIndex);
     if (Number.isInteger(previous)) lyricsLines[previous]?.element.classList.remove("is-active");
@@ -7666,6 +8120,20 @@ function syncLyrics() {
     // classe do painel, que e a unica fonte da verdade. *Duas fontes
     // divergiriam no primeiro seek.*
     vitrine?.espelharLinhaAtiva();
+  }
+  if (activeIndex >= 0 && lyricsLines[activeIndex]) {
+    const prog = progressoDaLinha(lyricsLines, activeIndex, tempoLetra);
+    const pct = `${Math.round(prog.progresso * 100)}%`;
+    const linhaAtiva = lyricsLines[activeIndex];
+    linhaAtiva.element.style.setProperty("--progresso-verso", pct);
+    if (Array.isArray(linhaAtiva.wordEls)) {
+      linhaAtiva.wordEls.forEach((wEl, idxW) => {
+        wEl.classList.toggle("is-cantada", idxW <= prog.indicePalavraAtiva);
+        wEl.classList.toggle("is-atual", idxW === prog.indicePalavraAtiva);
+      });
+    }
+    const vtrAtiva = byId("vitrine-letra")?.querySelector(".lyrics-line.is-active");
+    if (vtrAtiva) vtrAtiva.style.setProperty("--progresso-verso", pct);
   }
 }
 
@@ -7956,6 +8424,7 @@ function pauseActive() {
     playbackGate.cancel();
     pendingTrack = null;
     playerDock.setAttribute("aria-busy", "false");
+    atualizarGleamDoDock(false);
     sourceStatus.textContent = "Carregamento cancelado.";
   }
   seekController.cancel();
@@ -8259,6 +8728,7 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
   pendingTrack = item;
   recordingTarget = item;
   playerDock.setAttribute("aria-busy", "true");
+  atualizarGleamDoDock(true);
   sourceStatus.textContent = `Preparando ${item.name}…`;
   try {
   const restoring = restoredPlayback?.key === occurrenceKey(item);
@@ -8449,6 +8919,7 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
       // Preserve the selected speed, but keep live streams at normal speed.
       audio.defaultPlaybackRate = item.isLive ? 1 : Number(playbackSpeed.value) || 1;
       audio.playbackRate = audio.defaultPlaybackRate;
+      if (!item.isLive) eqCadeia.reaplicarTimescaleSeAtivo?.();
       // A TROCA DE FAIXA DO PROPRIO ELEMENTO. Trocar o `src` corta o audio no
       // meio — se um fade estiver em curso, a rampa agendada apontaria para
       // uma faixa que nao esta mais tocando, e o volume seguiria uma
@@ -8466,8 +8937,16 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
     }
     playerTitle.textContent = item.name;
     playerArtist.textContent = `${item.creator} · ${nomeDaFonte(item)}`;
-    playerArt.src = arteComHeranca(item, queueTracks);
     playerArt.alt = `Capa de ${item.name}`;
+    loopAB.limpar();
+    atualizarUILoopAB();
+    jaPulouSilencioNaFaixa = false;
+    fadeDeSono?.cancelar?.(true);
+    aplicarCapa(playerArt, item.artworkUrl, item);
+    atualizarAuraDaFaixa(item, playerArt);
+    atualizarWaveformDaFaixa(item);
+    atualizarSeloDeAudio();
+    atualizarSpotlightTocando();
     playerSource.href = item.externalUrl || "https://audius.co";
     // A atribuição da licença, no lugar onde ela é lida: o player.
     //
@@ -8507,31 +8986,23 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
     lyricsFollowButton.textContent = "Seguindo letra";
     lyricsLines = [];
     lyricsContent.replaceChildren();
+    const deveBuscarLetraAgora = !item.isLive && !isSpotifyTrack(item) && (!lyricsPanel.hidden || Boolean(vitrine?.estaAberta?.()));
     lyricsStatus.textContent = isSpotifyTrack(item)
       ? "O Embed oficial do Spotify controla os metadados e a reprodução desta faixa."
       : item.isLive
       ? "Letras sincronizadas não estão disponíveis para rádios ao vivo."
+      : deveBuscarLetraAgora
+      ? "Procurando letra…"
       : "Abra a letra para sincronizar com a faixa.";
     if (item.isLive || isSpotifyTrack(item)) {
       lyricsPanel.hidden = true;
       lyricsToggle.setAttribute("aria-pressed", "false");
-    } else if (!lyricsPanel.hidden) loadLyrics(item);
-    // =======================================================================
-    // A VITRINE ACOMPANHA A TROCA DE FAIXA — E BUSCA A LETRA SOZINHA
-    // =======================================================================
-    // O `loadLyrics` acima so roda quando o PAINEL esta aberto. **Com a
-    // vitrine aberta e o painel fechado, a letra nunca seria buscada** — e a
-    // vitrine mostraria "Escolha uma faixa para procurar a letra." para sempre.
-    //
-    // > *A guarda que economizava um pedido virou a guarda que impedia o dado.*
-    //
-    // Aqui o pedido acontece se ALGUM dos dois estiver visivel.
+    }
     if (vitrine?.estaAberta()) {
       vitrine.atualizar();
-      // **A ordem importa:** `atualizar()` pinta o que ja existe (capa, titulo,
-      // fila), e o `carregarLetraNaVitrine` busca o que ainda nao veio. O
-      // `renderLyrics` avisa a vitrine quando a letra CHEGAR — ver o fim dele.
-      if (!item.isLive && !isSpotifyTrack(item)) loadLyrics(item);
+    }
+    if (deveBuscarLetraAgora) {
+      loadLyrics(item);
     }
     recordPlayback(item);
     compatController?.emit("songchange", {
@@ -8560,6 +9031,7 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
     if (request.isCurrent()) {
       pendingTrack = null;
       playerDock.setAttribute("aria-busy", "false");
+      atualizarGleamDoDock(false);
     }
   }
 }
@@ -8567,14 +9039,20 @@ async function playTrack(item, sourceQueue = visiblePlayableTracks, { candidate,
 function adjacentTrack(direction) {
   const anchor = pendingTrack ?? currentTrack;
   if (!queueTracks.length || !anchor) return null;
-  if (shuffleEnabled && queueTracks.length > 1) {
-    const candidates = queueTracks.filter((item) => !sameOccurrence(item, anchor));
-    return candidates[Math.floor(Math.random() * candidates.length)];
-  }
+  const total = queueTracks.length;
   const index = queueTracks.findIndex((item) => sameOccurrence(item, anchor));
-  const nextIndex = index + direction;
-  if (nextIndex >= 0 && nextIndex < queueTracks.length) return queueTracks[nextIndex];
-  if (repeatMode === 1) return queueTracks[(nextIndex + queueTracks.length) % queueTracks.length] ?? null;
+  const passo = direction < 0 ? -1 : 1;
+  for (let desloc = 1; desloc <= total; desloc += 1) {
+    let alvo = index + passo * desloc;
+    if (alvo < 0 || alvo >= total) {
+      if (repeatMode === 1) alvo = ((alvo % total) + total) % total;
+      else return null;
+    }
+    const cand = queueTracks[alvo];
+    if (cand && (!estaBloqueado(bloqueiosEstado, cand) || sameOccurrence(cand, anchor))) {
+      return cand;
+    }
+  }
   return null;
 }
 
@@ -8892,11 +9370,16 @@ async function encherComRelacionadas(faixa) {
       // rapper.* *O servidor deixa de adivinhar porque o cliente transporta o
       // id -- exactamente o que o Spotify faz com `spotify:artist:<id>`.*
       (() => {
+        const params = new URLSearchParams();
         const idDoArtista = String(faixa?.artistRemoteId ?? "").trim();
-        const q = idDoArtista
-          ? `artistId=${encodeURIComponent(idDoArtista)}`
-          : `artist=${encodeURIComponent(nome)}`;
-        return `/api/music-related?${q}&limit=50`;
+        const tituloFaixa = String(faixa?.name ?? "").trim();
+        const duracaoFaixa = Math.round(Number(faixa?.durationSeconds ?? faixa?.duration) || 0);
+        if (idDoArtista) params.set("artistId", idDoArtista);
+        if (nome) params.set("artist", nome);
+        if (tituloFaixa) params.set("track", tituloFaixa);
+        if (duracaoFaixa > 0) params.set("duration", String(duracaoFaixa));
+        params.set("limit", "50");
+        return `/api/music-related?${params.toString()}`;
       })(),
       { headers: { accept: 'application/json' } },
     );
@@ -8912,7 +9395,7 @@ async function encherComRelacionadas(faixa) {
   }
 
   const { acrescentar, motivo } = escolherRelacionadas({
-    itens,
+    itens: filtrarNaoBloqueados(itens, bloqueiosEstado),
     fila: queueTracks,
     historico: readPlaybackHistory(),
     limite: 50,
@@ -8937,6 +9420,7 @@ function handleTrackEnded() {
   lastEndedTrack = currentTrack;
   prefetchDisparadoPara = null;
   pintarOPlayDeTodos("play", "Recomeçar");
+  if (temporizadorDeSono?.notificarFimDeFaixa?.()) return;
   if (repeatMode === 2) {
     seekActive(0);
     Promise.resolve(playActive()).catch(() => { sourceStatus.textContent = "Pressione ouvir para repetir a faixa."; });
@@ -8971,6 +9455,8 @@ const donoDoVolume = criarDonoDeVolume({
     // A interface e a persistencia acompanham qualquer mudanca de volume,
     // venha ela do slider, das teclas, da API ou de um fade futuro.
     playerVolume.value = String(valor);
+    const vtrVol = byId("vtr-volume");
+    if (vtrVol && Number(vtrVol.value) !== Number(valor)) vtrVol.value = String(valor);
     localStorage.setItem(VOLUME_KEY, String(valor));
   },
 });
@@ -9088,6 +9574,39 @@ audio.addEventListener("timeupdate", () => {
   // desta funcao — *antes do `return`, logo vale tambem para YouTube e
   // Spotify*). Um timer a mais seria uma segunda fonte para o mesmo numero —
   // e as duas divergiriam.
+  if (loopAB.deveVoltarParaA(audio.currentTime)) {
+    const est = loopAB.estado();
+    if (est.a !== null) {
+      seekActive(est.a);
+      return;
+    }
+  }
+  if (skipSilenceEnabled && !jaPulouSilencioNaFaixa && currentTrack && !currentTrack.isLive && !pendingTrack && !audio.paused) {
+    const durTotal = activeDuration();
+    let rmsAtual = NaN;
+    const noAnalisador = visualizadorNo?.analisador ?? visualizadorNo;
+    if (noAnalisador && typeof noAnalisador.getFloatTimeDomainData === "function") {
+      if (!silencioPcmBuffer || silencioPcmBuffer.length !== noAnalisador.fftSize) {
+        silencioPcmBuffer = new Float32Array(noAnalisador.fftSize || 256);
+      }
+      try {
+        noAnalisador.getFloatTimeDomainData(silencioPcmBuffer);
+        rmsAtual = calcularRmsPcm(silencioPcmBuffer);
+      } catch { rmsAtual = NaN; }
+    }
+    if (devePularSilencioFinal({
+      habilitado: skipSilenceEnabled,
+      tempoAtual: audio.currentTime,
+      duracao: durTotal,
+      rmsAtual,
+      jaPulouNestaFaixa: jaPulouSilencioNaFaixa,
+    })) {
+      jaPulouSilencioNaFaixa = true;
+      notify("Silêncio final pulado");
+      playAdjacent(1);
+      return;
+    }
+  }
   syncLyrics();
   // Aproveita o timeupdate (que já roda continuamente) para antecipar a
   // próxima faixa. A função se protege com guarda própria e só faz trabalho
@@ -9241,6 +9760,27 @@ playerShuffle.addEventListener("click", () => {
   shuffleEnabled = !shuffleEnabled;
   playerShuffle.setAttribute("aria-pressed", String(shuffleEnabled));
   playerShuffle.setAttribute("aria-label", shuffleEnabled ? "Desativar ordem aleatória" : "Ativar ordem aleatória");
+  if (shuffleEnabled) {
+    if (queueTracks.length > 1) {
+      const idxAtual = currentTrack ? queueTracks.findIndex((t) => sameOccurrence(t, currentTrack)) : -1;
+      const res = embaralharFilaPreservandoAtual(queueTracks, idxAtual);
+      queueBeforeShuffle = res.filaOriginal;
+      queueTracks = res.filaEmbaralhada;
+      renderQueue();
+      if (vitrine?.estaAberta?.()) vitrine.atualizar();
+    }
+    notify("Ordem aleatória ativada (Fisher-Yates)");
+  } else {
+    if (Array.isArray(queueBeforeShuffle) && queueBeforeShuffle.length) {
+      const res = desembaralharFila(queueBeforeShuffle, currentTrack);
+      queueTracks = res.fila;
+      queueBeforeShuffle = null;
+      renderQueue();
+      if (vitrine?.estaAberta?.()) vitrine.atualizar();
+    }
+    notify("Ordem original da fila restaurada");
+  }
+  compatController?.emit("queue_update", queueSnapshot());
   savePlaybackSession();
 });
 playerRepeat.addEventListener("click", () => {
@@ -9359,23 +9899,96 @@ playerVolume.addEventListener("input", () => {
   savePlaybackSession();
 });
 playbackSpeed.addEventListener("change", () => {
-  audio.playbackRate = Number(playbackSpeed.value) || 1;
-  youtubePlayer?.setPlaybackRate?.(audio.playbackRate);
-  notify(`Velocidade ${playbackSpeed.options[playbackSpeed.selectedIndex].text}`);
+  const vel = Number(playbackSpeed.value) || 1;
+  if (typeof aplicarTempoETomGlobal === "function") {
+    aplicarTempoETomGlobal({ velocidade: vel });
+  } else {
+    audio.playbackRate = vel;
+    youtubePlayer?.setPlaybackRate?.(vel);
+    notify(`Velocidade ${playbackSpeed.options[playbackSpeed.selectedIndex]?.text || `${vel}×`}`);
+  }
   savePlaybackSession();
 });
+fadeDeSono = criarFadeDeSono({
+  obterVolume: () => donoDoVolume.valor,
+  definirVolume: (v) => donoDoVolume.definir(v),
+  pausar: () => pauseActive(),
+});
+
+temporizadorDeSono = criarTemporizadorDeSono({
+  aoDisparar: ({ motivo } = {}) => {
+    if (motivo === "fim-da-faixa") {
+      pauseActive();
+      sleepTimer.value = "0";
+      notify("Reprodução pausada ao fim da faixa");
+      return;
+    }
+    notify("Suavizando volume antes de pausar…");
+    fadeDeSono.iniciar(8000, () => {
+      sleepTimer.value = "0";
+      notify("Reprodução pausada suavemente pelo temporizador");
+    });
+  },
+  aoAtualizar: (est) => {
+    if (!sleepTimerStatus) return;
+    if (!est?.ativo) {
+      sleepTimerStatus.hidden = true;
+      sleepTimerStatus.textContent = "";
+      return;
+    }
+    sleepTimerStatus.hidden = false;
+    if (est.modo === "fim-da-faixa") {
+      sleepTimerStatus.textContent = "Pausa programada para o fim desta faixa.";
+      return;
+    }
+    const seg = Math.ceil((est.restanteMs ?? 0) / 1000);
+    const min = Math.floor(seg / 60);
+    const rem = seg % 60;
+    sleepTimerStatus.textContent = `Pausa em ${min}:${String(rem).padStart(2, "0")}`;
+  },
+});
+
 sleepTimer.addEventListener("change", () => {
   clearTimeout(sleepTimeout);
-  const minutes = Number(sleepTimer.value);
-  if (!minutes) return notify("Temporizador desativado");
-  sleepTimeout = setTimeout(() => {
-    pauseActive();
-    sleepTimer.value = "0";
-    notify("Reprodução pausada pelo temporizador");
-  }, minutes * 60 * 1000);
+  fadeDeSono?.cancelar?.(true);
+  const valor = String(sleepTimer.value ?? "0");
+  if (valor === "end-of-track") {
+    temporizadorDeSono.definirFimDaFaixa();
+    notify("A reprodução pausará ao fim desta faixa");
+    return;
+  }
+  const minutes = Number(valor);
+  if (!minutes) {
+    temporizadorDeSono.cancelar();
+    notify("Temporizador desativado");
+    return;
+  }
+  temporizadorDeSono.definirMinutos(minutes);
   notify(`Reprodução será pausada em ${minutes} min`);
 });
 playFeatured.addEventListener("click", () => { if (featuredTrack) playTrack(featuredTrack, homeTracks); });
+
+function seekByMediaOffset(deltaSeconds) {
+  const delta = Number(deltaSeconds);
+  if (!Number.isFinite(delta)) return;
+  const dur = Number(activeDuration());
+  const cur = Number(activePosition());
+  const base = Number.isFinite(cur) ? cur : 0;
+  let target = Math.max(0, base + delta);
+  if (Number.isFinite(dur) && dur > 0) target = Math.min(dur, target);
+  seekActive(target);
+  atualizarPosicaoNaTelaDeBloqueio();
+}
+
+function stopMediaPlayback() {
+  pauseActive();
+  try { seekActive(0); } catch {}
+  if ("mediaSession" in navigator) {
+    try { navigator.mediaSession.playbackState = "none"; } catch {}
+  }
+  atualizarPosicaoNaTelaDeBloqueio();
+  if (currentTrack) updateMediaSession(currentTrack);
+}
 
 if ("mediaSession" in navigator) {
   const actions = {
@@ -9383,7 +9996,15 @@ if ("mediaSession" in navigator) {
     pause: () => pauseActive(),
     previoustrack: () => playAdjacent(-1),
     nexttrack: () => playAdjacent(1),
-    seekto: ({ seekTime }) => seekActive(seekTime)
+    seekto: (details) => {
+      if (Number.isFinite(details?.seekTime)) {
+        seekActive(details.seekTime);
+        atualizarPosicaoNaTelaDeBloqueio();
+      }
+    },
+    seekbackward: (details) => seekByMediaOffset(-(Number(details?.seekOffset) || 10)),
+    seekforward: (details) => seekByMediaOffset(Number(details?.seekOffset) || 10),
+    stop: () => stopMediaPlayback()
   };
   for (const [action, handler] of Object.entries(actions)) {
     try { navigator.mediaSession.setActionHandler(action, handler); } catch {}
@@ -9575,13 +10196,14 @@ playlistRenameClose?.addEventListener("click", () => playlistRenameDialog.close(
 // pelo `Esc` ou pelo botao de cancelar devolve `null` — **e "cancelar" e um
 // resultado legitimo, e nao um erro.**
 playlistRenameForm?.addEventListener("submit", (evento) => {
+  if (playlistRenameDialog?.dataset?.modo === "texto-simples") return;
   const lista = acharLista(activeState.id);
   if (!lista || eCurtidas(lista)) return;
   if (evento.submitter?.value === "cancelar") return; // o `<dialog>` ja fecha
   const limpo = normalizarNome(playlistRenameInput.value);
   if (!limpo) {
     evento.preventDefault();
-    playListRenameStatus.textContent = "O nome não pode ficar vazio.";
+    playlistRenameStatus.textContent = "O nome não pode ficar vazio.";
     playlistRenameInput.focus();
     return;
   }
@@ -9639,7 +10261,7 @@ function aplicarNomeDaPlaylist(id, novoNome) {
 //
 // *Devolve `true` se apagou, para quem chama poder decidir para onde ir.*
 // ===========================================================================
-function excluirListaComConfirmacao(lista) {
+function excluirListaComConfirmacao(lista, aoConcluir) {
   if (!lista || eCurtidas(lista)) return false;
   const quantas = (lista.faixas ?? []).length;
   pedirConfirmacao({
@@ -9650,6 +10272,8 @@ function excluirListaComConfirmacao(lista) {
     aoConfirmar: () => {
       writePlaylists(apagarPlaylist(readPlaylists(), lista.id));
       renderSidebarPlaylists();
+      if (typeof renderPlaylistSection === "function") renderPlaylistSection();
+      aoConcluir?.();
     },
   });
   return true;
@@ -9696,14 +10320,20 @@ function pedirConfirmacao({ titulo, mensagem, detalhe = "", rotulo = "Excluir", 
 
   const aoSubmeter = (evento) => {
     evento.preventDefault();
+    const confirmado = evento.submitter?.value === "confirmar";
     dialogo.close();
-    if (evento.submitter?.value === "confirmar") aoConfirmar?.();
+    if (confirmado) aoConfirmar?.();
   };
-  // *os listeners sao `once` — *a proxima chamada instala os seus*
-  form.addEventListener("submit", aoSubmeter, { once: true });
   const aoCancelar = () => dialogo.close();
-  cancelar?.addEventListener("click", aoCancelar, { once: true });
-  fechar?.addEventListener("click", aoCancelar, { once: true });
+  const limparOuvintes = () => {
+    form.removeEventListener("submit", aoSubmeter);
+    cancelar?.removeEventListener("click", aoCancelar);
+    fechar?.removeEventListener("click", aoCancelar);
+  };
+  form.addEventListener("submit", aoSubmeter);
+  cancelar?.addEventListener("click", aoCancelar);
+  fechar?.addEventListener("click", aoCancelar);
+  dialogo.addEventListener("close", limparOuvintes, { once: true });
 
   dialogo.showModal();
   // ***o foco vai para o CANCELAR, e nao para o destrutivo*** *— *um `Enter`
@@ -9712,9 +10342,9 @@ function pedirConfirmacao({ titulo, mensagem, detalhe = "", rotulo = "Excluir", 
 }
 
 playlistDelete?.addEventListener("click", () => {
-  if (excluirListaComConfirmacao(acharLista(activeState.id))) {
+  excluirListaComConfirmacao(acharLista(activeState.id), () => {
     window.location.hash = "#/library";
-  }
+  });
 });
 
 playlistPlay?.addEventListener("click", () => {
@@ -9916,7 +10546,7 @@ let vitrine = criarVitrine({
   fonte: vitrineFonte,
   letra: vitrineLetra,
   fila: vitrineFila,
-  faixaAtual: () => currentTrack,
+  faixaAtual: () => currentTrack ?? pendingTrack,
   // As proximas sao a fila inteira: a vitrine mostra tudo o que vem depois.
   proximas: () => queueTracks.slice(),
   tocar: (item) => {
@@ -9940,11 +10570,22 @@ let vitrine = criarVitrine({
   // A condicao repete a da troca de faixa, e pelo mesmo motivo: radio ao vivo
   // nao tem letra, e o embed do Spotify manda nos metadados.
   garantirLetra: () => {
-    const item = currentTrack;
+    const item = currentTrack ?? pendingTrack;
     if (!item || item.isLive || isSpotifyTrack(item)) return;
     loadLyrics(item);
   },
+  tentarLetra: ({ reativar = false } = {}) => {
+    if (reativar && !letraQuerida()) {
+      modoDaLetra = "auto";
+      aplicarOModoDaLetra();
+    }
+    lyricsTrackId = null;
+    const item = currentTrack;
+    if (item && !item.isLive && !isSpotifyTrack(item)) void loadLyrics(item);
+  },
   nomeDaFonte,
+  aplicarArte: (img, item, opts) => vincularImagemDeCapa(img, item, { colecoes: [knownTracks()], ...opts }),
+  obterCapa: (item) => resolverCapaSincrona(item, [knownTracks()]),
 });
 
 queueToggle.addEventListener("click", () => {
@@ -10087,14 +10728,82 @@ if (seletorDeCrossfade) {
 }
 
 /** Desenha os 10 sliders uma vez, e depois so atualiza os valores. */
+const ROTULOS_PRESET_ESTUDIO = {
+  loudness: "Loudness",
+  noturno: "Noturno",
+  podcast: "Podcast",
+  suave: "Suave",
+  menos_grave: "Menos grave",
+  menos_agudo: "Menos agudo",
+  boost: "Boost",
+  metal: "Metal",
+  piano: "Piano",
+  jazz: "Jazz",
+  hiphop: "Hip-Hop",
+  rnb: "R&B",
+  classico: "Clássico",
+  clube: "Clube",
+  deep: "Deep",
+  grave_pesado: "Grave pesado",
+  rap_hiphop: "Rap / Hip-Hop",
+  voz_nitida: "Voz nítida",
+};
+
+const CHIPS_DSP_ESTUDIO = [
+  { id: "desligado", rotulo: "Normal" },
+  { id: "nightcore", rotulo: "Nightcore" },
+  { id: "vaporwave", rotulo: "Vaporwave" },
+  { id: "oito_d", rotulo: "8D Espacial" },
+  { id: "lowpass", rotulo: "Lo-Fi" },
+];
+
+function sincronizarChipsDsp(ativoId = eqCadeia.efeitoAtivo ?? "desligado") {
+  if (!eqDspEfeitos) return;
+  for (const btn of eqDspEfeitos.querySelectorAll(".studio-chip")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.efeito === ativoId));
+  }
+}
+
 function montarControlesEQ() {
-  eqPreset.replaceChildren(...NOMES_DE_PRESET.map((nome) => {
+  const grupoClassicos = document.createElement("optgroup");
+  grupoClassicos.label = "Clássicos";
+  for (const nome of NOMES_DE_PRESET) {
     const opt = document.createElement("option");
     opt.value = nome;
-    // O nome do preset vem da chave do objeto: `vocal` vira `Vocal`.
     opt.textContent = nome.charAt(0).toUpperCase() + nome.slice(1);
-    return opt;
-  }));
+    grupoClassicos.append(opt);
+  }
+  const grupoEstudio = document.createElement("optgroup");
+  grupoEstudio.label = "Estúdio";
+  for (const nome of NOMES_PRESETS_ESTUDIO) {
+    const opt = document.createElement("option");
+    opt.value = nome;
+    opt.textContent = ROTULOS_PRESET_ESTUDIO[nome] ?? (nome.charAt(0).toUpperCase() + nome.slice(1).replace(/_/g, " "));
+    grupoEstudio.append(opt);
+  }
+  eqPreset.replaceChildren(grupoClassicos, grupoEstudio);
+
+  if (eqDspEfeitos) {
+    eqDspEfeitos.replaceChildren(...CHIPS_DSP_ESTUDIO.map(({ id, rotulo }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "studio-chip";
+      btn.dataset.efeito = id;
+      btn.textContent = rotulo;
+      btn.setAttribute("aria-pressed", String((eqCadeia.efeitoAtivo ?? "desligado") === id));
+      btn.addEventListener("click", () => {
+        const entrada = EFEITOS_DSP[id]?.padrao ?? {};
+        const res = eqCadeia.aplicarEfeitoDSP?.(id, entrada);
+        sincronizarChipsDsp(res?.efeito ?? id);
+        atualizarSeloDeAudio();
+        if (id === "desligado") {
+          aplicarTempoETomGlobal(tempoPitchEstado, { silencioso: true });
+        }
+        notify(id === "desligado" ? "Efeito de estúdio desligado." : `Efeito ${rotulo} ativo.`);
+      });
+      return btn;
+    }));
+  }
 
   eqBandas.replaceChildren(...BANDAS.map((hz, i) => {
     const caixa = document.createElement("div");
@@ -10172,6 +10881,8 @@ function aplicarEQ() {
   } else {
     eqStatus.textContent = descreverEQ(eqEstado);
   }
+  atualizarSeloDeAudio();
+  if (typeof sincronizarEstudioDaVitrine === "function") sincronizarEstudioDaVitrine();
 }
 
 eqToggle.addEventListener("click", () => {
@@ -10203,17 +10914,23 @@ eqPreset.addEventListener("change", () => {
 });
 eqReset.addEventListener("click", () => {
   eqEstado = { ...eqEstado, preset: "plano", ganhos: ganhosDoPreset("plano") };
+  eqCadeia.aplicarEfeitoDSP?.("desligado");
+  sincronizarChipsDsp("desligado");
+  aplicarTempoETomGlobal(tempoPitchEstado, { silencioso: true });
   aplicarEQ();
   notify("Equalizador voltou ao plano.");
 });
 
-queueClear.addEventListener("click", () => {
-  queueContinuation.cancel();
 // ORDENAR A FILA — o `sort` do Jockie aplicado a fila ja montada.
 // `change` e nao `input`: ordenar a cada tecla digitada reordenaria a
 // lista enquanto o usuario escolhe, e o alvo mudaria sob o dedo.
-queueSortBy.addEventListener("change", ordenarFilaPorCriterio);
+queueSortBy?.addEventListener("change", ordenarFilaPorCriterio);
+
+queueClear.addEventListener("click", () => {
+  queueContinuation.cancel();
   queueTracks = currentTrack ? [currentTrack] : [];
+  queueBeforeShuffle = null;
+  ordemDeEntradaDaFila = [];
   renderQueue();
   savePlaybackSession();
   compatController?.emit("queue_update", queueSnapshot());
@@ -10589,32 +11306,22 @@ lyricsToggle.addEventListener("click", () => {
 // «mostra a letra», nao «cicla a preferencia».*
 globalThis.__roquetifyAbrirLetra = function () {
   try {
-    if (lyricsPanel) lyricsPanel.hidden = false;
-    if (queuePanel) queuePanel.hidden = true;
-    queueToggle?.setAttribute("aria-pressed", "false");
-    // =======================================================================
-    // ***NAO SE ACENDE O BOTAO ANTES DE SABER SE HA' LETRA.***
-    // =======================================================================
-    // *MEDIDO no S8+ a 2026-11-11, tocando o `#vtr-letra` da vitrine numa
-    // faixa da Deezer («Luxo No Baile») que **nao existe na LRCLIB**:*
-    //
-    //     GET /api/lyrics?track=Luxo+No+Baile&artist=Tops+do+Momento
-    //       ->  200  {"lyrics":null}
-    //     #vtr-letra  aria-pressed: **true**      <<< aceso
-    //     painel: **aberto e vazio**
-    //
-    // *A causa era esta linha — escrita a mao, **antes** de `loadLyrics()`,
-    // que e' quem sabe a resposta. Depois o `renderLyrics` chamava
-    // `marcarBotaoDeLetra(false, …)`, mas o `#vtr-letra` e o
-    // `#lyrics-toggle` sao **dois elementos diferentes**: o `marcarBotao` so'
-    // apagava o do dock (que esta' `display: none` no telemovel), e o da
-    // vitrine ficava aceso.*
-    //
-    // *Cura: **nao acender aqui.** O estado passa a vir todo do
-    // `renderLyrics`, que e' o unico que falou com o servidor — e o
-    // `marcarBotaoDeLetra` passa a pintar **os dois** botoes (ver abaixo).*
-    // =======================================================================
+    if (!letraQuerida()) {
+      modoDaLetra = "auto";
+      aplicarOModoDaLetra();
+    }
+    const naVitrine = typeof vitrine !== "undefined" && vitrine?.estaAberta?.();
+    if (naVitrine) {
+      vitrine.mostrarLetra?.(true);
+      if (cenaVitrineAtual === "vinil") aplicarCenaVitrine("padrao");
+      if (typeof fecharEstudioDaVitrine === "function") fecharEstudioDaVitrine();
+    } else {
+      if (lyricsPanel) lyricsPanel.hidden = false;
+      if (queuePanel) queuePanel.hidden = true;
+      queueToggle?.setAttribute("aria-pressed", "false");
+    }
     if (typeof loadLyrics === "function") loadLyrics();
+    if (naVitrine) vitrine.atualizar();
   } catch (e) {
     console.warn("abrir letra:", e);
   }
@@ -10811,44 +11518,41 @@ document.addEventListener("keydown", (evento) => {
 }, true);
 
 document.addEventListener("keydown", (event) => {
-  const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+  const dialogoAberto = Boolean(document.querySelector("dialog[open]"));
+  const typing = event.target instanceof HTMLInputElement
+    || event.target instanceof HTMLTextAreaElement
+    || event.target instanceof HTMLSelectElement
+    || Boolean(event.target?.isContentEditable)
+    || dialogoAberto;
   if (event.key === "Escape") {
-    // =========================================================================
-    // O `Esc` SAI DO MINI PLAYER — a correcao do defeito que o operador viu
-    // =========================================================================
-    // **MEDIDO no app de verdade, com o print dele:** *no mini player o BOTAO
-    // `#mini-player-toggle` mede **`26x32`** — abaixo dos `28px` de area de
-    // toque confortavel — **e ele e o unico jeito VISIVEL de sair.**
-    //
-    // *E o operador disse, por conta propria:*
-    //
-    //     "nem vira mini e nem da pra voltar"
-    //     "a saida do miniplayer tambem e um botao bem dificil de achar"
-    //
-    // > ***O `Ctrl+M` alterna, mas quem entra no mini player pelo botao nao tem
-    // > como saber que existe um atalho para sair.***
-    //
-    // **E o `Esc` e o reflexo universal de "sair desta tela"** — *e ele ja
-    // fechava o menu de contexto. Agora ele **sai do mini player primeiro**, e
-    // so fecha o menu se nao estiver nele.*
-    //
-    // *A ordem importa: quem esta no mini player e aperta `Esc` quer **ver o
-    // app de novo**, e nao fechar um menu que nem esta aberto.*
+    if (dialogoAberto) return;
     if (miniPlayerEnabled) {
       event.preventDefault();
       toggleMiniPlayer();
     } else if (fecharOPainelDeAjustes()) {
-      // 2026-10-25 — o painel «Ajustar» fecha ANTES de tudo.
-      // **Antes disto o `Esc` com o painel aberto nao fazia nada visivel:** *o
-      // `miniPlayerEnabled` era falso, o `closeTrackMenu` nao tinha menu para
-      // fechar, e o painel ficava aberto — e quem apertava `Esc` *esperava ter
-      // fechado ALGUMA coisa.*
-      // *E a vitrine continua a ser fechada pelo `Esc` quando o painel ja' esta'
-      // fechado — nenhum comportamento antigo mudou.*
       event.preventDefault();
+      event.stopPropagation();
     } else {
       closeTrackMenu();
     }
+  } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    paletaDeComandos?.alternar();
+  } else if (event.key === "[" && !typing && !event.ctrlKey && !event.altKey && currentTrack && !currentTrack.isLive) {
+    event.preventDefault();
+    marcarPontoLoopA();
+  } else if (event.key === "]" && !typing && !event.ctrlKey && !event.altKey && currentTrack && !currentTrack.isLive) {
+    event.preventDefault();
+    marcarPontoLoopB();
+  } else if (event.key === "\\" && !typing && !event.ctrlKey && !event.altKey && (loopAB.estado().a !== null || loopAB.estado().b !== null)) {
+    event.preventDefault();
+    limparLoopAB();
+  } else if (event.key.toLowerCase() === "c" && !typing && !event.ctrlKey && !event.altKey && vitrine?.estaAberta?.()) {
+    event.preventDefault();
+    alternarCenaDaVitrine();
+  } else if (event.key.toLowerCase() === "e" && !typing && !event.ctrlKey && !event.altKey && vitrine?.estaAberta?.()) {
+    event.preventDefault();
+    byId("vtr-estudio-toggle")?.click();
   } else if (event.ctrlKey && event.key.toLowerCase() === "m" && !typing) {
     event.preventDefault();
     toggleMiniPlayer();
@@ -10968,6 +11672,10 @@ document.addEventListener("keydown", (event) => {
   //
   // *E **nao** levam `preventDefault` de nada que o app use: *os atalhos actuais
   // sao `Ctrl+setas`, `Ctrl+1..9` e as letras soltas — *nenhum e' `Ctrl+Alt`.
+});
+
+// Handler dedicado em captura apenas para os atalhos globais de janela Ctrl+Alt+M/N/W.
+document.addEventListener("keydown", (event) => {
   if (event.ctrlKey && event.altKey && !event.shiftKey) {
     const tecla = event.key.toLowerCase();
     if (tecla === "m" || tecla === "n" || tecla === "w") {
@@ -10978,26 +11686,6 @@ document.addEventListener("keydown", (event) => {
       return;
     }
   }
-  // =========================================================================
-  // ***E O MESMO HANDLER ESTA' TAMBEM EM CAPTURA*** — *para os tres atalhos acima*
-  // =========================================================================
-  // ***MEDIDO (`sondas/o-atalho-da-janela.mjs`), com o modal aberto:***
-  //
-  //     estado inicial ...... `aria-pressed: ***false***`
-  //     disparar `Ctrl+Alt+M`  -> `aria-pressed: ***false***`   <- *nao mudou*
-  //     disparar outra vez      -> `aria-pressed: ***true***`    <- *mudou*
-  //
-  // > ### ***«O `<dialog>` modal captura o foco, e o `keydown` do primeiro
-  // > ### atalho caiu NELE — *e o handler esta' no `document`, em `bubble`.*
-  // > ### *So' o segundo chegou.»***
-  //
-  // *Em **captura**, o `document` ve^ a tecla **antes** do dialogo — *e o atalho
-  // apanha-a sempre.*
-  //
-  // *E' um `addEventListener` **so'** para os tres atalhos: *`Ctrl+Alt+M`/`N`/`W`
-  // nao sao teclas que se escrevam num campo, logo a captura nao atrapalha a
-  // digitacao — *que continua a ser tratada pelo handler acima, em `bubble`, com
-  // a guarda `typing`.*
 }, true);
 
 playerDownload.addEventListener("click", () => { if (currentTrack) downloadTrack(currentTrack); });
@@ -11072,7 +11760,10 @@ if (!letraQuerida()) {
 // > com o nome do que ele afirma.*
 function marcarQueEstaTocando(tocando) {
   document.body.classList.toggle("is-tocando", tocando === true);
+  playerDock?.setAttribute("data-tocando", String(tocando === true));
   embalarOGiro(tocando === true);
+  atualizarSpotlightTocando();
+  sincronizarAnimacaoDaBarraOndulada();
 }
 
 // ===========================================================================
@@ -12770,6 +13461,7 @@ let campoCtx = campoCanvas?.getContext?.("2d") ?? null;
 let campoImagem = null;
 /** **As `5` cores da capa** — *lidas do fundo desfocado, uma vez por faixa.* */
 let campoCores = null;
+let campoCoresSemente = "";
 let campoUltimoQuadro = 0;
 let campoTempo = 0;
 
@@ -12814,11 +13506,11 @@ function pintarOCampoFluido(agoraMs) {
     campoImagem = campoCtx.createImageData(lado, lado);
   }
 
-  // **As cores, uma vez por faixa** - *e sem capa lida, uma paleta neutra.*
-  if (!campoCores) {
-    campoCores = lerAsCoresDaCapa() ?? [
-      [30, 30, 40], [60, 30, 50], [120, 90, 60], [40, 90, 80], [160, 150, 140],
-    ];
+  // **As cores, uma vez por faixa** - *e sem capa lida (CORS), paleta harmonica de 5 cores.*
+  const sementeCampo = `${currentTrack?.name ?? ""}|${currentTrack?.creator ?? ""}|${currentTrack?.id ?? "roquetify"}`;
+  if (!campoCores || campoCoresSemente !== sementeCampo) {
+    campoCoresSemente = sementeCampo;
+    campoCores = lerAsCoresDaCapa() ?? gerarPaletaCincoCoresDeterministica(sementeCampo);
   }
 
   // =========================================================================
@@ -13608,6 +14300,7 @@ aplicarOVisualizador();
 // Devolve `true` quando fechou alguma coisa. **E fecha pelo botao**, para o
 // `aria-expanded` ficar certo sem uma segunda regra.
 function fecharOPainelDeAjustes() {
+  if (typeof fecharEstudioDaVitrine === "function" && fecharEstudioDaVitrine()) return true;
   const painel = byId("vtr-visual-ajustes");
   if (!painel || painel.hidden) return false;
   byId("vtr-visual-painel")?.click();
@@ -13615,8 +14308,10 @@ function fecharOPainelDeAjustes() {
 }
 
 function alternarAVitrine() {  if (!vitrine) return;
-  if (vitrine.estaAberta()) vitrine.fechar();
-  else vitrine.abrir();
+  if (vitrine.estaAberta()) {
+    if (typeof fecharEstudioDaVitrine === "function") fecharEstudioDaVitrine();
+    vitrine.fechar();
+  } else vitrine.abrir();
   // **E o `aria-pressed` reflete o estado**, para o leitor de tela saber.
   vitrineToggle?.setAttribute("aria-pressed", vitrine.estaAberta() ? "true" : "false");
   // **E os controles da vitrine se alinham com os do dock** - *senao ela abriria
@@ -13706,8 +14401,10 @@ function alternarAVitrine() {  if (!vitrine) return;
     // *sempre no mesmo desenho, o que se notaria ao abrir e fechar.*
     campoTempo = (performance.now() / 1000) % 3600;
     ligarOCampoFluido();
+    pintarWaveforms();
   } else {
     desligarOCampoFluido();
+    if (typeof fecharEstudioDaVitrine === "function") fecharEstudioDaVitrine();
   }
   // =========================================================================
   // E O \data-campo\ — que eu escrevi no CSS E ESQUECI DE POR AQUI
@@ -13815,7 +14512,12 @@ if (typeof window !== "undefined") window.__roquetifyDesligarQoL = desligarQoL;
 // *So' se cria o `roquetifyDesktop` **quando a rota responde** — *no browser
 // normal ela nao existe, e o download continua a nao aparecer.*
 if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
+  const temPonteNativaDownload = () =>
+    typeof window.RoquetifyDownload?.iniciarDownload === "function"
+    && typeof window.RoquetifyDownload?.estadoDownload === "function";
+
   const podeBaixarNoApk = async () => {
+    if (temPonteNativaDownload()) return true;
     try {
       const r = await fetch("/api/ping", { cache: "no-store" });
       if (!r.ok) return false;
@@ -13832,7 +14534,9 @@ if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
      *
      * *A assinatura e' a **mesma** da ponte do Electron:*
      * `{ titulo, artista, formato, ... } -> { ok, nome | erro }`.*
-     * *O `bytes` do Electron e' ignorado — *quem busca o audio e' o Java.*
+     * *No APK usa a ponte assincrona nativa (`RoquetifyDownload.iniciarDownload` +
+     * `estadoDownload` com MediaStore + LAME MP3 + ID3v2.4), com fallback em
+     * `/api/download` quando a ponte nativa nao esta presente.*
      */
     salvarDownload: async (pedido = {}) => {
       // *O `videoId` sai do `id` (`ytmusic:XYZ`) ou do `url` da faixa.*
@@ -13849,11 +14553,63 @@ if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
         return { ok: false, erro: "Sem videoId — esta faixa nao vem do YouTube Music." };
       }
 
+      const titulo = String(pedido.titulo ?? "");
+      const artista = String(pedido.artista ?? "");
+      const album = String(pedido.album ?? "");
+      const ano = String(pedido.ano ?? "");
+      const formato = String(pedido.formato ?? "m4a").toLowerCase();
+
+      if (temPonteNativaDownload()) {
+        try {
+          const jobId = window.RoquetifyDownload.iniciarDownload(
+            window.location.origin,
+            videoId,
+            titulo,
+            artista,
+            album,
+            ano,
+            formato
+          );
+          if (!jobId) {
+            return { ok: false, erro: "Não foi possível iniciar o download nativo." };
+          }
+          const inicio = Date.now();
+          const limiteMs = 180_000;
+          while (Date.now() - inicio < limiteMs) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+            const bruto = window.RoquetifyDownload.estadoDownload(jobId);
+            if (!bruto) continue;
+            let j = null;
+            try { j = typeof bruto === "string" ? JSON.parse(bruto) : bruto; } catch { j = null; }
+            if (!j || j.pendente === true) continue;
+            if (!j.ok) {
+              return { ok: false, erro: j.erro ?? "Falha ao gravar o áudio no dispositivo." };
+            }
+            const formatoFinal = String(j.formato ?? formato ?? "m4a").toLowerCase();
+            const artistaTxt = artista.trim();
+            const tituloTxt = titulo.trim() || "faixa";
+            const nomeVisivel = String(j.nome || ((artistaTxt ? artistaTxt + " - " + tituloTxt : tituloTxt) + "." + formatoFinal));
+            return {
+              ok: true,
+              nome: nomeVisivel,
+              caminho: j.caminho ?? null,
+              formato: formatoFinal,
+              bytes: Number(j.bytes) || 0,
+              pasta: "Downloads/Roquetify/",
+            };
+          }
+          return { ok: false, erro: "Tempo limite excedido ao aguardar o download nativo." };
+        } catch (e) {
+          return { ok: false, erro: String(e?.message ?? e) };
+        }
+      }
+
       const params = new URLSearchParams({
         videoId,
-        titulo: String(pedido.titulo ?? ""),
-        artista: String(pedido.artista ?? ""),
-        ext: String(pedido.formato ?? "m4a"),
+        titulo,
+        artista,
+        album,
+        ext: formato,
       });
       try {
         const r = await fetch(`/api/download?${params}`, { cache: "no-store" });
@@ -13861,35 +14617,17 @@ if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
         if (!j || !j.ok) {
           return { ok: false, erro: j?.erro ?? `o servidor respondeu HTTP ${r.status}` };
         }
-        // =====================================================================
-        // ***O NOME QUE O UTILIZADOR VE.***
-        // =====================================================================
-        // *A rota devolve `content://media/external/downloads/121` — *que e' um
-        // URL interno do Android, nao um nome de ficheiro.*
-        //
-        // *O aviso do `app.js` (`L1385`/`L1395`) mostra `${arquivo.nome}`,*
-        // *logo o utilizador veria:*
-        //
-        //     arquivo em Downloads: content://media/external/downloads/121
-        //
-        // *Em vez do que interessa:*
-        //
-        //     arquivo em Downloads: Yago - MP3 Final.mp3
-        //
-        // *Constroi-se o nome com o `titulo` e o `artista` que o shim JA' tem,
-        // mais o `formato` que a rota confirmou. A pasta e' sempre
-        // `Downloads/Roquetify/`.*
         const formatoFinal = String(j.formato ?? params.get("ext") ?? "m4a").toLowerCase();
-        const artistaTxt = String(pedido.artista ?? "").trim();
-        const tituloTxt = String(pedido.titulo ?? "").trim() || "faixa";
-        const nomeVisivel = (artistaTxt ? artistaTxt + " - " + tituloTxt : tituloTxt)
-          + "." + formatoFinal;
+        const artistaTxt = artista.trim();
+        const tituloTxt = titulo.trim() || "faixa";
+        const nomeVisivel = String(j.nome || ((artistaTxt ? artistaTxt + " - " + tituloTxt : tituloTxt) + "." + formatoFinal));
         return {
           ok: true,
           nome: nomeVisivel,
           formato: formatoFinal,
           pasta: "Downloads/Roquetify/",
           caminho: j.caminho ?? null,
+          bytes: Number(j.bytes) || 0,
         };
       } catch (e) {
         return { ok: false, erro: String(e?.message ?? e) };
@@ -13926,7 +14664,6 @@ if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
 // modulo conta-lhe o que esta' a tocar.* *Os botoes da notificacao voltam
 // como eventos `roquetify:media`.*
 {
-  const pareceFaixa = (x) => x && (x.name || x.title);
   ligarMediaSession(audio, {
     agora: () => {
       // *A faixa actual: o `visiblePlayableTracks` nao serve — *e' a fila, nao
@@ -13934,23 +14671,59 @@ if (typeof window !== "undefined" && !globalThis.roquetifyDesktop) {
       const item = audio?.dataset?.faixaId
         ? itensPorId.get(audio.dataset.faixaId)
         : null;
-      const titulo = item?.name ?? audio?.dataset?.titulo ?? "";
-      const artista = item?.creator ?? audio?.dataset?.artista ?? "";
-      const capaUrl = item?.artworkUrl ?? audio?.dataset?.capa ?? "";
+      const titulo = item?.name ?? audio?.dataset?.titulo ?? currentTrack?.name ?? "";
+      const artista = item?.creator ?? audio?.dataset?.artista ?? currentTrack?.creator ?? "";
+      const capaUrl = item?.artworkUrl ?? audio?.dataset?.capa ?? currentTrack?.artworkUrl ?? "";
       return { titulo, artista, capaUrl };
     },
-    aoTocar: () => {
-      if (typeof alternarReproducao === "function") alternarReproducao(true);
-    },
-    aoPausar: () => {
-      if (typeof alternarReproducao === "function") alternarReproducao(false);
-    },
-    aoSeguinte: () => {
-      if (typeof tocarSeguinte === "function") tocarSeguinte();
-    },
-    aoAnterior: () => {
-      if (typeof tocarAnterior === "function") tocarAnterior();
-    },
+    aoTocar: () => playActive(),
+    aoPausar: () => pauseActive(),
+    aoSeguinte: () => playAdjacent(1),
+    aoAnterior: () => playAdjacent(-1),
+  });
+
+  // Trata as acoes `roquetify:media` vindas do Android (incluindo recuar -10s,
+  // avancar10 +10s e parar; alem de tocar/pausar/seguinte/anterior/procurar:*
+  // quando a ponte nativa RoquetifyMedia nao esta ativa).
+  window.addEventListener("roquetify:media", (ev) => {
+    const accao = String(ev?.detail?.accao ?? "");
+    if (!accao) return;
+    if (accao === "recuar") {
+      seekByMediaOffset(-10);
+      return;
+    }
+    if (accao === "avancar10") {
+      seekByMediaOffset(10);
+      return;
+    }
+    if (accao === "parar") {
+      stopMediaPlayback();
+      return;
+    }
+    if (typeof window.RoquetifyMedia !== "undefined") return;
+    if (accao === "tocar") playActive();
+    else if (accao === "pausar") pauseActive();
+    else if (accao === "alternar") {
+      if (activePaused()) playActive(); else pauseActive();
+    }
+    else if (accao === "seguinte") playAdjacent(1);
+    else if (accao === "anterior") playAdjacent(-1);
+    else if (accao.startsWith("procurar:")) {
+      const seg = Number(accao.slice("procurar:".length)) / 1000;
+      if (Number.isFinite(seg)) seekActive(seg);
+    }
+  });
+
+  // Pausa/retoma o campo fluido quando a Activity Android vai para segundo plano
+  // (`roquetify:visibilidade` de MainActivity.onStop/onStart), mantendo 0 FPS
+  // em segundo plano enquanto o <audio> continua tocando.
+  window.addEventListener("roquetify:visibilidade", (ev) => {
+    const oculta = Boolean(ev?.detail?.oculta);
+    if (oculta) {
+      desligarOCampoFluido();
+    } else if (vitrine?.estaAberta?.() && !movimentoReduzido()) {
+      ligarOCampoFluido();
+    }
   });
 }
 
@@ -14045,6 +14818,15 @@ function alternarOMaisOuvidos() {
   maisOuvidosPainel.hidden = !maisOuvidosPainel.hidden;
   pintarOMaisOuvidos();
   if (!maisOuvidosPainel.hidden) {
+    const itensRecentes = readPlaybackHistory();
+    if (itensRecentes.length && historyStats) {
+      const resHist = resumoDoHistorico(itensRecentes);
+      const topHist = maisOuvidas(itensRecentes, { limite: 5 });
+      const artHist = artistasMaisOuvidos(itensRecentes, { limite: 5 });
+      if (topHist.length) {
+        historyStats.replaceChildren(montarStatsDoHistorico(resHist, topHist, artHist, itensRecentes));
+      }
+    }
     // =====================================================================
     // 2026-10-27 — O PAINEL NASCE AO LADO DO BOTAO, *nao no fundo da pagina*
     // =====================================================================
@@ -14754,6 +15536,8 @@ function montarAGaleriaDeTemas() {
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   clearTimeout(debounceTimer);
+  buscaRunId += 1;
+  ultimaBuscaCoalescida = null;
   navigateSearch(input.value, "all");
 });
 input.addEventListener("input", () => {
@@ -14778,11 +15562,18 @@ input.addEventListener("input", () => {
   if (jaEscrito) document.body.dataset.busca = "escrita";
   else delete document.body.dataset.busca;
   clearTimeout(debounceTimer);
+  if (!jaEscrito) {
+    buscaRunId += 1;
+    ultimaBuscaCoalescida = null;
+  }
   debounceTimer = setTimeout(() => {
     const value = input.value.trim();
-    if (value.length >= 2) navigateSearch(value, "all");
-    else if (!value && activeState.view === "search") navigateSearch("", "all");
-  }, 320);
+    if (value.length >= 2) {
+      navigateSearch(value, "all");
+    } else if (!value && activeState.view === "search") {
+      navigateSearch("", "all");
+    }
+  }, SEARCH_DEBOUNCE_MS);
 });
 
 function refreshSourceSettings() {
@@ -15332,6 +16123,7 @@ if (window.roquetifyDesktop) {
 if ("serviceWorker" in navigator && !window.roquetifyDesktop) {
   window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
 }
+montarAGaleriaDeTemas();
 setupQoL({
   getLibrary: readPlaylists, saveLibrary: writePlaylists, newPlaylist: criarPlaylist,
   navigatePlaylist: (id) => {
@@ -15389,7 +16181,7 @@ fetch("/api/providers", { headers: { accept: "application/json" } })
     if (precisaRedesenhar) runRoute();
   })
   .catch(() => {});
-if (!location.hash) location.hash = "#/home";
+if (!location.hash) { voltandoAgora = true; location.replace("#/home"); }
 // O `runRoute()` daqui não é aguardado de propósito (queremos a tela
 // pintando rápido), mas antes ele ficava sem tratamento: um erro dentro
 // dele virava "unhandled rejection" no console e o app parecia abrir
@@ -15566,3 +16358,918 @@ window.Roquetify = Object.freeze({
   // ninguem a usa-lo como contrato.*
   __noDoVisualizador: () => visualizadorNo,
 });
+
+// ===========================================================================
+
+// ===========================================================================
+// ONDA 4 — INTEGRACAO FUNCIONAL & VISUAL (PALETA, LOOP A-B, BLOQUEIOS,
+//          SMART PLAYLISTS, AURA DA CAPA, CENAS DA VITRINE, HUD DE AUDIO)
+// ===========================================================================
+function persistirBloqueios(novoEstado) {
+  bloqueiosEstado = novoEstado;
+  salvarBloqueios(localStorage, bloqueiosEstado);
+  renderizarBloqueados();
+  if (!views.library?.hidden) renderizarPlaylistsInteligentes();
+  if (!views.home?.hidden) renderHomeSections();
+}
+
+function renderizarBloqueados() {
+  if (!bloqueadosHost) return;
+  const legenda = bloqueadosHost.querySelector("legend") || (() => {
+    const lg = document.createElement("legend");
+    lg.textContent = "Itens bloqueados";
+    return lg;
+  })();
+  const nos = [legenda];
+  const total = (bloqueiosEstado.faixas?.length ?? 0) + (bloqueiosEstado.artistas?.length ?? 0);
+  if (!total) {
+    const vazio = document.createElement("p");
+    vazio.className = "bloqueados-vazio";
+    vazio.textContent = "Nenhuma faixa ou artista bloqueado. Use o menu de contexto de qualquer música para ocultar itens das sugestões.";
+    nos.push(vazio);
+    bloqueadosHost.replaceChildren(...nos);
+    return;
+  }
+  const lista = document.createElement("div");
+  lista.className = "bloqueados-lista";
+  for (const f of bloqueiosEstado.faixas ?? []) {
+    const chip = document.createElement("span");
+    chip.className = "bloqueado-chip";
+    const tipo = document.createElement("span");
+    tipo.className = "bloqueado-chip-tipo";
+    tipo.textContent = "Faixa";
+    const txt = document.createElement("span");
+    txt.className = "bloqueado-chip-texto";
+    txt.textContent = f.artist ? `${f.title} — ${f.artist}` : (f.title || f.id || f.chave);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bloqueado-chip-remover";
+    btn.textContent = "×";
+    btn.setAttribute("aria-label", `Desbloquear faixa ${txt.textContent}`);
+    btn.addEventListener("click", () => {
+      persistirBloqueios(desbloquearFaixa(bloqueiosEstado, f.chave || f.id));
+      notify("Faixa desbloqueada.");
+    });
+    chip.append(tipo, txt, btn);
+    lista.append(chip);
+  }
+  for (const a of bloqueiosEstado.artistas ?? []) {
+    const chip = document.createElement("span");
+    chip.className = "bloqueado-chip";
+    const tipo = document.createElement("span");
+    tipo.className = "bloqueado-chip-tipo";
+    tipo.textContent = "Artista";
+    const txt = document.createElement("span");
+    txt.className = "bloqueado-chip-texto";
+    txt.textContent = a.nome || a.chave;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bloqueado-chip-remover";
+    btn.textContent = "×";
+    btn.setAttribute("aria-label", `Desbloquear artista ${txt.textContent}`);
+    btn.addEventListener("click", () => {
+      persistirBloqueios(desbloquearArtista(bloqueiosEstado, a.chave || a.nome));
+      notify(`Artista "${txt.textContent}" desbloqueado.`);
+    });
+    chip.append(tipo, txt, btn);
+    lista.append(chip);
+  }
+  nos.push(lista);
+  bloqueadosHost.replaceChildren(...nos);
+}
+
+function renderizarPlaylistsInteligentes() {
+  if (!smartPlaylistsHost) return;
+  const listas = gerarPlaylistsInteligentes({
+    historico: readPlaybackHistory(),
+    favoritos: readFavorites(),
+    baixadas: downloadedTracks,
+    bloqueios: bloqueiosEstado,
+  });
+  if (!listas.length) {
+    smartPlaylistsHost.hidden = true;
+    smartPlaylistsHost.replaceChildren();
+    return;
+  }
+  smartPlaylistsHost.hidden = false;
+  const cabecalho = document.createElement("div");
+  cabecalho.className = "smart-playlists-cabecalho";
+  const h2 = document.createElement("h2");
+  h2.textContent = "Playlists inteligentes";
+  const tag = document.createElement("span");
+  tag.textContent = "Geradas neste dispositivo";
+  cabecalho.append(h2, tag);
+
+  const grid = document.createElement("div");
+  grid.className = "smart-playlists-grid";
+  for (const pl of listas) {
+    const card = document.createElement("article");
+    card.className = "smart-playlist-card";
+    card.style.setProperty("--smart-acento", pl.acento || "var(--brand)");
+
+    const topo = document.createElement("div");
+    topo.className = "smart-card-topo";
+    const arte = document.createElement("div");
+    arte.className = "smart-card-arte";
+    const capas = selecionarCapasMosaico(pl.tracks);
+    if (capas.length >= 2) {
+      const mos = document.createElement("div");
+      mos.className = "capa-mosaico-2x2";
+      for (const url of capas.slice(0, 4)) {
+        const img = document.createElement("img");
+        img.alt = `Capa de ${pl.nome}`;
+        img.loading = "lazy";
+        aplicarCapa(img, url, { name: pl.nome, creator: "Roquetify" });
+        mos.append(img);
+      }
+      arte.append(mos);
+    } else if (capas.length === 1) {
+      const img = document.createElement("img");
+      img.alt = `Capa de ${pl.nome}`;
+      img.loading = "lazy";
+      aplicarCapa(img, capas[0], { name: pl.nome, creator: "Roquetify" });
+      arte.append(img);
+    } else {
+      const mono = document.createElement("span");
+      mono.textContent = pl.nome.slice(0, 2).toUpperCase();
+      mono.setAttribute("aria-hidden", "true");
+      arte.append(mono);
+    }
+
+    const cabeca = document.createElement("div");
+    cabeca.className = "smart-card-cabeca";
+    const titulo = document.createElement("h3");
+    titulo.className = "smart-card-titulo";
+    titulo.textContent = pl.nome;
+    const sub = document.createElement("p");
+    sub.className = "smart-card-sub";
+    sub.textContent = pl.subtitulo;
+    cabeca.append(titulo, sub);
+    topo.append(arte, cabeca);
+
+    const meta = document.createElement("div");
+    meta.className = "smart-card-meta";
+    const fxTxt = pl.totalFaixas === 1 ? "1 faixa" : `${pl.totalFaixas} faixas`;
+    meta.textContent = pl.duracaoTotalSeg > 0 ? `${fxTxt} · ${formatTime(pl.duracaoTotalSeg)}` : fxTxt;
+
+    const acoes = document.createElement("div");
+    acoes.className = "smart-card-acoes";
+    const btnTocar = document.createElement("button");
+    btnTocar.type = "button";
+    btnTocar.className = "smart-btn-tocar";
+    btnTocar.textContent = "Ouvir";
+    btnTocar.setAttribute("aria-label", `Ouvir playlist inteligente ${pl.nome}`);
+    btnTocar.addEventListener("click", () => {
+      if (pl.tracks[0]) playTrack(pl.tracks[0], pl.tracks);
+    });
+    const btnSalvar = document.createElement("button");
+    btnSalvar.type = "button";
+    btnSalvar.className = "smart-btn-salvar";
+    btnSalvar.textContent = "Salvar";
+    btnSalvar.setAttribute("aria-label", `Salvar ${pl.nome} como playlist`);
+    btnSalvar.addEventListener("click", () => {
+      let listasAtuais = readPlaylists();
+      let criada = criarPlaylist(pl.nome, listasAtuais);
+      listasAtuais = [...listasAtuais, criada];
+      for (const faixa of pl.tracks) {
+        listasAtuais = adicionarFaixa(listasAtuais, criada.id, storeableTrack(faixa));
+      }
+      writePlaylists(listasAtuais);
+      renderPlaylistSection();
+      renderSidebarPlaylists();
+      notify(`Playlist "${criada.nome}" salva na sua biblioteca.`);
+    });
+    acoes.append(btnTocar, btnSalvar);
+    card.append(topo, meta, acoes);
+    grid.append(card);
+  }
+  smartPlaylistsHost.replaceChildren(cabecalho, grid);
+}
+
+function atualizarUILoopAB() {
+  const est = loopAB.estado();
+  if (abLoopBtnA) {
+    abLoopBtnA.classList.toggle("ativo", est.a !== null);
+    abLoopBtnA.setAttribute("aria-pressed", String(est.a !== null));
+  }
+  if (abLoopBtnB) {
+    abLoopBtnB.classList.toggle("ativo", est.b !== null);
+    abLoopBtnB.setAttribute("aria-pressed", String(est.b !== null));
+  }
+  if (abLoopStatus) {
+    abLoopStatus.textContent = est.ativo ? est.rotulo : (est.a !== null ? est.rotulo : "Inativo");
+    abLoopStatus.classList.toggle("ativo", est.ativo);
+  }
+  pintarWaveforms();
+}
+
+function marcarPontoLoopA() {
+  if (!currentTrack || currentTrack.isLive) {
+    notify("Escolha uma faixa para marcar o ponto A.");
+    return;
+  }
+  const est = loopAB.definirA(activePosition(), activeDuration());
+  atualizarUILoopAB();
+  notify(est.rotulo);
+}
+
+function marcarPontoLoopB() {
+  if (!currentTrack || currentTrack.isLive) {
+    notify("Escolha uma faixa para marcar o ponto B.");
+    return;
+  }
+  const est = loopAB.definirB(activePosition(), activeDuration());
+  atualizarUILoopAB();
+  notify(est.ativo ? est.rotulo : "Avance um pouco depois do ponto A para definir B.");
+}
+
+function limparLoopAB() {
+  loopAB.limpar();
+  atualizarUILoopAB();
+  notify("Loop A–B limpo.");
+}
+
+abLoopBtnA?.addEventListener("click", marcarPontoLoopA);
+abLoopBtnB?.addEventListener("click", marcarPontoLoopB);
+abLoopBtnClear?.addEventListener("click", limparLoopAB);
+
+if (skipSilenceToggle) {
+  skipSilenceToggle.checked = skipSilenceEnabled;
+  skipSilenceToggle.addEventListener("change", () => {
+    skipSilenceEnabled = Boolean(skipSilenceToggle.checked);
+    writeStored(SKIP_SILENCE_KEY, skipSilenceEnabled);
+    notify(skipSilenceEnabled ? "Pular silêncio final ativado." : "Pular silêncio final desativado.");
+  });
+}
+
+lyricsCopyButton?.addEventListener("click", async () => {
+  const textoLimpo = lyricsLines
+    .filter((l) => l && !ehLinhaInstrumental(l) && l.text)
+    .map((l) => l.text)
+    .join("\n");
+  if (!textoLimpo) {
+    notify("Nenhuma letra carregada para copiar.");
+    return;
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(textoLimpo);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = textoLimpo;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    lyricsCopyButton.classList.add("is-copiado");
+    lyricsCopyButton.textContent = "Copiada";
+    setTimeout(() => {
+      lyricsCopyButton.classList.remove("is-copiado");
+      lyricsCopyButton.textContent = "Copiar letra";
+    }, 1600);
+    notify("Letra copiada para a área de transferência.");
+  } catch {
+    notify("Não foi possível copiar a letra neste ambiente.", true);
+  }
+});
+
+function atualizarAuraDaFaixa(item, imgEl = playerArt) {
+  const fallback = paletaDeterministicaDaFaixa(item);
+  const paleta = extrairPaletaDaImagem(imgEl, item) || fallback;
+  aplicarAuraNoDocumento(document, paleta, auraCapaAtiva);
+}
+
+playerArt?.addEventListener("load", () => {
+  if (currentTrack) atualizarAuraDaFaixa(currentTrack, playerArt);
+});
+
+if (prefAuraCapa) {
+  prefAuraCapa.checked = auraCapaAtiva;
+  prefAuraCapa.addEventListener("change", () => {
+    auraCapaAtiva = Boolean(prefAuraCapa.checked);
+    salvarPreferenciaAura(localStorage, auraCapaAtiva);
+    atualizarAuraDaFaixa(currentTrack || featuredTrack || { name: "Roquetify" }, playerArt);
+    notify(auraCapaAtiva ? "Aura dinâmica da capa ativada." : "Aura dinâmica da capa desativada.");
+  });
+}
+
+function aplicarCenaVitrine(cena) {
+  cenaVitrineAtual = ROTULOS_CENA_VITRINE[cena] ? cena : "padrao";
+  const vtrEl = byId("vitrine");
+  if (vtrEl) vtrEl.dataset.vitrineCena = cenaVitrineAtual;
+  if (vtrCenaToggle) vtrCenaToggle.textContent = ROTULOS_CENA_VITRINE[cenaVitrineAtual];
+  salvarCenaVitrine(localStorage, cenaVitrineAtual);
+}
+
+function alternarCenaDaVitrine() {
+  const prox = proximaCenaVitrine(cenaVitrineAtual);
+  aplicarCenaVitrine(prox);
+  notify(ROTULOS_CENA_VITRINE[prox]);
+}
+
+vtrCenaToggle?.addEventListener("click", alternarCenaDaVitrine);
+aplicarCenaVitrine(cenaVitrineAtual);
+atualizarAuraDaFaixa({ name: "Roquetify" }, null);
+
+function atualizarSeloDeAudio() {
+  if (!playerAudioBadge) return;
+  const selo = descreverSeloDeAudio({
+    eqAtivo: Boolean(eqEstado?.ativo),
+    eqPreset: eqEstado?.preset ?? "plano",
+    efeitoDsp: eqCadeia?.efeitoAtivo ?? "desligado",
+    isOffline: Boolean(currentTrack?.offlinePlayback),
+    sourceLabel: currentTrack ? nomeDaFonte(currentTrack) : "",
+  });
+  if (!selo.texto) {
+    playerAudioBadge.hidden = true;
+    playerAudioBadge.textContent = "";
+    playerAudioBadge.classList.remove("is-destaque");
+    return;
+  }
+  playerAudioBadge.hidden = false;
+  playerAudioBadge.textContent = selo.texto;
+  playerAudioBadge.title = selo.titulo;
+  playerAudioBadge.classList.toggle("is-destaque", Boolean(selo.destaque));
+}
+
+playerAudioBadge?.addEventListener("click", () => {
+  eqToggle?.click();
+});
+
+function atualizarSpotlightTocando() {
+  const idAtual = currentTrack?.id ?? "";
+  for (const el of document.querySelectorAll(".album-card[data-item-id], .home-cartao[data-item-id]")) {
+    el.classList.toggle("is-playing", Boolean(idAtual) && el.dataset.itemId === idAtual);
+  }
+}
+
+function vincularHoverWaveform(trilhaEl, tooltipEl) {
+  if (!trilhaEl || !tooltipEl) return;
+  trilhaEl.addEventListener("pointermove", (ev) => {
+    const dur = activeDuration();
+    if (!currentTrack || currentTrack.isLive || !Number.isFinite(dur) || dur <= 0) {
+      tooltipEl.hidden = true;
+      return;
+    }
+    const rect = trilhaEl.getBoundingClientRect();
+    if (!rect.width) return;
+    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    waveformHoverFracao = frac;
+    tooltipEl.hidden = false;
+    tooltipEl.textContent = formatTime(frac * dur);
+    tooltipEl.style.setProperty("--hover-x", `${Math.round(frac * 100)}%`);
+    pintarWaveforms();
+  });
+  trilhaEl.addEventListener("pointerleave", () => {
+    waveformHoverFracao = null;
+    tooltipEl.hidden = true;
+    pintarWaveforms();
+  });
+}
+
+vincularHoverWaveform(playerProgress?.closest(".timeline-trilha"), playerHoverTime);
+vincularHoverWaveform(byId("vtr-progresso")?.closest(".timeline-trilha"), vtrHoverTime);
+
+function aplicarTemaPeloComando(idTema, nomeTema) {
+  const seletor = byId("appearance-theme");
+  if (seletor && !seletor.options.length) montarAGaleriaDeTemas();
+  if (seletor) {
+    seletor.value = idTema;
+    seletor.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    document.documentElement.setAttribute("data-theme", idTema);
+  }
+  notify(`Tema aplicado: ${nomeTema}`);
+}
+
+function aplicarPaletaPedraoPeloComando(paleta) {
+  const selAcento = byId("appearance-accent");
+  const inpCustom = byId("appearance-custom-accent");
+  if (selAcento && inpCustom) {
+    selAcento.value = "custom";
+    selAcento.dispatchEvent(new Event("change", { bubbles: true }));
+    inpCustom.value = paleta.cor;
+    inpCustom.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  notify(`Paleta aplicada: ${paleta.nome}`);
+}
+
+function construirCatalogoDeComandos() {
+  const itens = [
+    { id: "acao:play-pause", categoria: "Reprodução", titulo: activePaused() ? "Tocar faixa atual" : "Pausar reprodução", atalho: "Espaço", executar: () => { if (activePaused()) playActive(); else pauseActive(); } },
+    { id: "acao:next", categoria: "Reprodução", titulo: "Próxima faixa", atalho: "Ctrl+→", executar: () => playAdjacent(1) },
+    { id: "acao:prev", categoria: "Reprodução", titulo: "Faixa anterior", atalho: "Ctrl+←", executar: () => playAdjacent(-1) },
+    { id: "acao:shuffle", categoria: "Reprodução", titulo: shuffleEnabled ? "Desativar ordem aleatória (restaurar fila)" : "Ativar ordem aleatória (Fisher-Yates)", executar: () => playerShuffle?.click() },
+    { id: "acao:vitrine", categoria: "Visual", titulo: "Abrir ou fechar Vitrine em tela cheia", atalho: "V", executar: () => alternarAVitrine() },
+    { id: "acao:cena-vitrine", categoria: "Visual", titulo: `Alternar cena da Vitrine (${ROTULOS_CENA_VITRINE[cenaVitrineAtual]})`, atalho: "C", executar: () => alternarCenaDaVitrine() },
+    { id: "acao:estudio-vitrine", categoria: "Estúdio", titulo: "Estúdio Glass na Vitrine (EQ + Espectro + Velocidade/Tom)", atalho: "E", executar: () => { if (!vitrine?.estaAberta?.()) alternarAVitrine(); byId("vtr-estudio-toggle")?.click(); } },
+    { id: "acao:exportar-lrc", categoria: "Estúdio", titulo: "Baixar letra sincronizada (.lrc)", executar: () => byId("lyrics-export-lrc")?.click() },
+    {
+      id: "acao:aura-capa",
+      categoria: "Visual",
+      titulo: auraCapaAtiva ? "Desativar Aura Dinâmica da Capa" : "Ativar Aura Dinâmica da Capa",
+      executar: () => {
+        auraCapaAtiva = !auraCapaAtiva;
+        salvarPreferenciaAura(localStorage, auraCapaAtiva);
+        if (prefAuraCapa) prefAuraCapa.checked = auraCapaAtiva;
+        atualizarAuraDaFaixa(currentTrack || featuredTrack || { name: "Roquetify" }, playerArt);
+        notify(auraCapaAtiva ? "Aura dinâmica ativada." : "Aura dinâmica desativada.");
+      },
+    },
+    { id: "acao:loop-a", categoria: "Estúdio", titulo: "Loop A–B: Marcar ponto A", atalho: "[", executar: () => marcarPontoLoopA() },
+    { id: "acao:loop-b", categoria: "Estúdio", titulo: "Loop A–B: Marcar ponto B", atalho: "]", executar: () => marcarPontoLoopB() },
+    { id: "acao:loop-clear", categoria: "Estúdio", titulo: "Loop A–B: Limpar marcação", atalho: "\\", executar: () => limparLoopAB() },
+    { id: "acao:eq", categoria: "Estúdio", titulo: "Abrir ou fechar Equalizador & DSP", executar: () => eqToggle?.click() },
+    { id: "acao:letra", categoria: "Painel", titulo: "Abrir ou fechar Letra sincronizada", executar: () => lyricsToggle?.click() },
+    { id: "acao:copiar-letra", categoria: "Painel", titulo: "Copiar letra atual", executar: () => lyricsCopyButton?.click() },
+    { id: "acao:fila", categoria: "Painel", titulo: "Abrir ou fechar Fila", executar: () => queueToggle?.click() },
+    { id: "acao:mais-ouvidos", categoria: "Painel", titulo: "Abrir Retrospectiva / Mais ouvidos", executar: () => alternarOMaisOuvidos() },
+    { id: "acao:preferencias", categoria: "Painel", titulo: "Abrir Preferências e Aparência", executar: () => byId("source-settings")?.click() },
+    { id: "nav:home", categoria: "Navegação", titulo: "Ir para Início", executar: () => { window.location.hash = "#/home"; } },
+    { id: "nav:search", categoria: "Navegação", titulo: "Ir para Buscar", atalho: "/", executar: () => { window.location.hash = "#/search"; input?.focus(); } },
+    { id: "nav:library", categoria: "Navegação", titulo: "Ir para Biblioteca e Playlists Inteligentes", executar: () => { window.location.hash = "#/library"; } },
+    { id: "nav:history", categoria: "Navegação", titulo: "Ir para Recentes", executar: () => { window.location.hash = "#/history"; } },
+    { id: "nav:curtidas", categoria: "Navegação", titulo: "Ir para Músicas curtidas", executar: () => { window.location.hash = "#/playlist/local-curtidas"; } },
+  ];
+
+  const listaTemas = temasValidos(globalThis.RoquetifyAppearance?.TEMAS);
+  for (const tema of listaTemas) {
+    itens.push({
+      id: `tema:${tema.id}`,
+      categoria: "Tema",
+      titulo: `Tema: ${tema.nome}`,
+      subtitulo: `${tema.origem} · ${tema.credito}`,
+      palavrasChave: [tema.id, tema.nome, tema.origem],
+      executar: () => aplicarTemaPeloComando(tema.id, tema.nome),
+    });
+  }
+
+  for (const pal of PALETAS_PEDRAO) {
+    itens.push({
+      id: `paleta:${pal.id}`,
+      categoria: "Paleta",
+      titulo: `Destaque: ${pal.nome}`,
+      subtitulo: pal.cor,
+      palavrasChave: [pal.id, pal.nome, pal.cor],
+      executar: () => aplicarPaletaPedraoPeloComando(pal),
+    });
+  }
+
+  for (const nome of [...NOMES_DE_PRESET, ...NOMES_PRESETS_ESTUDIO]) {
+    const rot = ROTULOS_PRESET_ESTUDIO[nome] ?? (nome.charAt(0).toUpperCase() + nome.slice(1));
+    itens.push({
+      id: `eq:${nome}`,
+      categoria: "Equalizador",
+      titulo: `EQ Preset: ${rot}`,
+      palavrasChave: [nome, rot, "equalizador", "audio"],
+      executar: () => {
+        if (eqPreset) {
+          eqPreset.value = nome;
+          eqPreset.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      },
+    });
+  }
+
+  for (const fx of CHIPS_DSP_ESTUDIO) {
+    itens.push({
+      id: `dsp:${fx.id}`,
+      categoria: "DSP",
+      titulo: `Efeito DSP: ${fx.rotulo}`,
+      palavrasChave: [fx.id, fx.rotulo, "efeito", "audio"],
+      executar: () => {
+        const btn = eqDspEfeitos?.querySelector(`[data-efeito="${fx.id}"]`);
+        if (btn) btn.click();
+      },
+    });
+  }
+
+  for (const [valor, rot] of [["15", "15 min"], ["30", "30 min"], ["45", "45 min"], ["60", "60 min"], ["end-of-track", "Fim da faixa"], ["0", "Desativar"]]) {
+    itens.push({
+      id: `sleep:${valor}`,
+      categoria: "Temporizador",
+      titulo: `Temporizador de sono: ${rot}`,
+      palavrasChave: ["sleep", "sono", "timer", rot],
+      executar: () => {
+        if (sleepTimer) {
+          sleepTimer.value = valor;
+          sleepTimer.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      },
+    });
+  }
+
+  for (const pl of readPlaylists().slice(0, 20)) {
+    itens.push({
+      id: `playlist:${pl.id}`,
+      categoria: "Playlist",
+      titulo: pl.nome,
+      subtitulo: `${pl.faixas?.length ?? 0} faixas`,
+      executar: () => { window.location.hash = `#/playlist/${encodeURIComponent(pl.id)}`; },
+    });
+  }
+
+  for (const faixa of queueTracks.slice(0, 15)) {
+    if (!faixa?.name) continue;
+    itens.push({
+      id: `fila:${occurrenceKey(faixa)}`,
+      categoria: "Fila",
+      titulo: faixa.name,
+      subtitulo: faixa.creator || "",
+      executar: () => playTrack(faixa, queueTracks),
+    });
+  }
+
+  return itens;
+}
+
+if (commandPaletteDialog) {
+  paletaDeComandos = criarPaletaDeComandos({
+    dialogEl: commandPaletteDialog,
+    obterComandos: construirCatalogoDeComandos,
+  });
+}
+
+commandPaletteToggle?.addEventListener("click", () => {
+  paletaDeComandos?.abrir();
+});
+
+renderizarBloqueados();
+atualizarUILoopAB();
+atualizarSeloDeAudio();
+
+// ===========================================================================
+// ONDA 5 — ESTUDIO GLASS NA VITRINE, TEMPO & PITCH (preservesPitch),
+//          VOLUME NA VITRINE, EXPORTACAO .LRC E SAIDA DE AUDIO (setSinkId)
+// ===========================================================================
+// (Refs e estado declarados no bloco superior para evitar TDZ em boot.)
+
+function aplicarTempoETomGlobal(parcial = {}, { silencioso = false } = {}) {
+  tempoPitchEstado = normalizarTempoETom({ ...tempoPitchEstado, ...parcial });
+  writeStored(TEMPO_PITCH_KEY, tempoPitchEstado);
+  aplicarVelocidadeETomNoAudio(audio, tempoPitchEstado);
+  aplicarVelocidadeETomNoAudio(byId("audio-player-b"), tempoPitchEstado);
+  youtubePlayer?.setPlaybackRate?.(tempoPitchEstado.velocidade);
+
+  if (vtrTempoSlider) vtrTempoSlider.value = String(tempoPitchEstado.velocidade);
+  if (vtrTempoValor) vtrTempoValor.textContent = formatarRotuloVelocidade(tempoPitchEstado.velocidade, tempoPitchEstado.manterTomOriginal);
+  if (vtrPreservesPitch) vtrPreservesPitch.checked = tempoPitchEstado.manterTomOriginal;
+  if (toolsPreservesPitch) toolsPreservesPitch.checked = tempoPitchEstado.manterTomOriginal;
+  if (playbackSpeed) {
+    const optExata = [...playbackSpeed.options].find((o) => Math.abs(Number(o.value) - tempoPitchEstado.velocidade) < 0.01);
+    if (optExata) playbackSpeed.value = optExata.value;
+  }
+  atualizarPosicaoNaTelaDeBloqueio();
+  if (!silencioso) {
+    notify(`Velocidade ${formatarRotuloVelocidade(tempoPitchEstado.velocidade, tempoPitchEstado.manterTomOriginal)}`);
+  }
+}
+
+vtrTempoSlider?.addEventListener("input", () => {
+  aplicarTempoETomGlobal({ velocidade: Number(vtrTempoSlider.value) }, { silencioso: true });
+});
+vtrTempoSlider?.addEventListener("change", () => {
+  aplicarTempoETomGlobal({ velocidade: Number(vtrTempoSlider.value) });
+  savePlaybackSession();
+});
+vtrTempoReset?.addEventListener("click", () => {
+  aplicarTempoETomGlobal({ velocidade: 1, manterTomOriginal: true });
+  savePlaybackSession();
+});
+vtrPreservesPitch?.addEventListener("change", () => {
+  aplicarTempoETomGlobal({ manterTomOriginal: Boolean(vtrPreservesPitch.checked) });
+});
+toolsPreservesPitch?.addEventListener("change", () => {
+  aplicarTempoETomGlobal({ manterTomOriginal: Boolean(toolsPreservesPitch.checked) });
+});
+audio.addEventListener("loadedmetadata", () => {
+  aplicarVelocidadeETomNoAudio(audio, tempoPitchEstado);
+});
+audio.addEventListener("play", () => {
+  aplicarVelocidadeETomNoAudio(audio, tempoPitchEstado);
+});
+aplicarTempoETomGlobal(tempoPitchEstado, { silencioso: true });
+
+if (vtrVolume) {
+  vtrVolume.value = String(donoDoVolume.valor);
+  vtrVolume.addEventListener("input", () => {
+    donoDoVolume.definir(Number(vtrVolume.value));
+    savePlaybackSession();
+  });
+}
+
+function desenharCanvasDoEstudio() {
+  if (!vtrEqCanvas || !vtrEstudioCard || vtrEstudioCard.hidden) return;
+  if (visualizadorNo && !audio.paused && !visualizadorEstado?.ligado) {
+    lerAsBandas(visualizadorNo);
+  }
+  const tema = document.documentElement?.dataset?.theme ?? "";
+  const temaClaro = tema === "hazy" || tema === "paper" || tema === "mint";
+  const corMarca = (getComputedStyle?.(document.documentElement)?.getPropertyValue("--brand") || "").trim() || "#1ed760";
+  desenharCurvaEEspectroEQ(vtrEqCanvas, {
+    bandas: visualizadorNo?.bandas ?? [],
+    ganhosDb: eqEstado?.ganhos ?? [],
+    eqAtivo: Boolean(eqEstado?.ativo),
+    corMarca,
+    temaClaro,
+  });
+}
+
+function pararLoopEstudioVitrine() {
+  if (vtrEstudioRafId) {
+    cancelAnimationFrame(vtrEstudioRafId);
+    vtrEstudioRafId = 0;
+  }
+}
+
+function iniciarLoopEstudioVitrine() {
+  desenharCanvasDoEstudio();
+  if (vtrEstudioRafId || typeof requestAnimationFrame !== "function") return;
+  vtrEstudioUltimoMs = 0;
+  const passoEstudio = (agora) => {
+    if (!vtrEstudioCard || vtrEstudioCard.hidden || !vitrine?.estaAberta?.()) {
+      vtrEstudioRafId = 0;
+      return;
+    }
+    if (!vtrEstudioUltimoMs || agora - vtrEstudioUltimoMs >= INTERVALO_MS) {
+      vtrEstudioUltimoMs = agora;
+      desenharCanvasDoEstudio();
+    }
+    vtrEstudioRafId = requestAnimationFrame(passoEstudio);
+  };
+  vtrEstudioRafId = requestAnimationFrame(passoEstudio);
+}
+
+function montarEstudioDaVitrine() {
+  if (vtrEqPreset && eqPreset && !vtrEqPreset.options.length) {
+    for (const child of eqPreset.children) {
+      vtrEqPreset.append(child.cloneNode(true));
+    }
+    vtrEqPreset.value = eqEstado.preset;
+    vtrEqPreset.addEventListener("change", () => {
+      eqPreset.value = vtrEqPreset.value;
+      eqPreset.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  if (vtrEqBands && !vtrEqBands.children.length) {
+    vtrEqBands.replaceChildren(...BANDAS.map((hz, i) => {
+      const col = document.createElement("div");
+      col.className = "vtr-eq-col";
+      const out = document.createElement("output");
+      out.className = "vtr-eq-db";
+      out.textContent = formatarGanho(eqEstado.ganhos[i] ?? 0);
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.className = "vtr-eq-slider";
+      slider.dataset.vtrBanda = String(i);
+      slider.min = String(GANHO_MINIMO);
+      slider.max = String(GANHO_MAXIMO);
+      slider.step = "0.5";
+      slider.value = String(eqEstado.ganhos[i] ?? 0);
+      const rotuloTxt = ROTULOS_EQ_10[i] ?? (hz >= 1000 ? `${hz / 1000}k` : String(hz));
+      slider.setAttribute("aria-label", `Equalizador ${rotuloTxt} Hz`);
+      slider.addEventListener("input", () => {
+        eqEstado = { ...eqEstado, ganhos: normalizarGanhos(eqEstado.ganhos.with(i, Number(slider.value))), ativo: true };
+        eqAtivo.checked = true;
+        aplicarEQ();
+      });
+      const lbl = document.createElement("span");
+      lbl.className = "vtr-eq-hz";
+      lbl.textContent = rotuloTxt;
+      col.append(out, slider, lbl);
+      return col;
+    }));
+  }
+}
+
+function sincronizarEstudioDaVitrine() {
+  if (vtrEqPreset) vtrEqPreset.value = eqEstado.preset;
+  if (vtrEqPower) {
+    vtrEqPower.setAttribute("aria-pressed", String(Boolean(eqEstado.ativo)));
+    vtrEqPower.textContent = eqEstado.ativo ? "Ativo" : "Desligado";
+  }
+  if (vtrEqBands) {
+    vtrEqBands.querySelectorAll(".vtr-eq-col").forEach((col, i) => {
+      const val = eqEstado.ganhos[i] ?? 0;
+      const s = col.querySelector('input[type="range"]');
+      if (s && Number(s.value) !== val) s.value = String(val);
+      const o = col.querySelector("output");
+      if (o) o.textContent = formatarGanho(val);
+    });
+  }
+  desenharCanvasDoEstudio();
+}
+
+function fecharEstudioDaVitrine() {
+  if (!vtrEstudioCard || vtrEstudioCard.hidden) return false;
+  vtrEstudioCard.hidden = true;
+  if (vitrineEl) vitrineEl.dataset.estudio = "fechado";
+  vtrEstudioToggle?.setAttribute("aria-pressed", "false");
+  pararLoopEstudioVitrine();
+  return true;
+}
+
+vtrEqPower?.addEventListener("click", () => {
+  eqEstado = { ...eqEstado, ativo: !eqEstado.ativo };
+  aplicarEQ();
+  notify(eqEstado.ativo ? "Equalizador ligado." : "Equalizador desligado.");
+});
+
+vtrEstudioToggle?.addEventListener("click", () => {
+  if (!vtrEstudioCard) return;
+  const abrirAgora = vtrEstudioCard.hidden;
+  if (abrirAgora) {
+    const painelAjustes = byId("vtr-visual-ajustes");
+    if (painelAjustes && !painelAjustes.hidden) {
+      byId("vtr-visual-painel")?.click();
+    }
+    montarEstudioDaVitrine();
+    vtrEstudioCard.hidden = false;
+    if (vitrineEl) vitrineEl.dataset.estudio = "aberto";
+    vtrEstudioToggle.setAttribute("aria-pressed", "true");
+    sincronizarEstudioDaVitrine();
+    iniciarLoopEstudioVitrine();
+  } else {
+    fecharEstudioDaVitrine();
+  }
+});
+
+byId("playlist-import-token-form")?.addEventListener("submit", (e) => e.preventDefault());
+
+vtrVisualPainel?.addEventListener("click", () => {
+  if (vtrEstudioCard && !vtrEstudioCard.hidden) {
+    fecharEstudioDaVitrine();
+  }
+});
+
+function sincronizarBotaoExportarLrc() {
+  if (!lyricsExportLrc) return;
+  const temSincronizada = lyricsLines.some((l) => l && l.time !== null && !ehLinhaInstrumental(l) && l.text);
+  lyricsExportLrc.hidden = !temSincronizada;
+}
+
+lyricsExportLrc?.addEventListener("click", () => {
+  const linhasParaLrc = lyricsLines
+    .filter((l) => l && l.time !== null && !ehLinhaInstrumental(l) && l.text)
+    .map((l) => ({
+      ms: Math.round(Number(l.time) * 1000),
+      text: l.text,
+      ...(Array.isArray(l.palavras) && l.palavras.length
+        ? { words: l.palavras.map((w) => ({ ms: Math.round(Number(w.time ?? l.time) * 1000), text: w.text })) }
+        : {}),
+    }));
+  const conteudoLrc = exportarLinhasParaLrc(linhasParaLrc, {
+    title: currentTrack?.name ?? "",
+    artist: currentTrack?.creator ?? "",
+    album: currentTrack?.albumName ?? currentTrack?.album ?? "",
+  });
+  if (!conteudoLrc) {
+    notify("Não há letra sincronizada carregada para exportar.", true);
+    return;
+  }
+  const baseNome = `${currentTrack?.creator || "Roquetify"} - ${currentTrack?.name || "letra"}`
+    .replace(/[^\p{L}\p{N} _-]/gu, "")
+    .trim()
+    .slice(0, 90) || "letra";
+  const blob = new Blob([conteudoLrc], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${baseNome}.lrc`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  notify(`Letra exportada como "${baseNome}.lrc".`);
+});
+
+async function atualizarDispositivosDeSaida() {
+  if (!eqSinkWrap || !eqOutputDevice) return;
+  const suportaSink = typeof HTMLMediaElement !== "undefined"
+    && "setSinkId" in HTMLMediaElement.prototype
+    && typeof navigator?.mediaDevices?.enumerateDevices === "function";
+  if (!suportaSink) {
+    eqSinkWrap.hidden = true;
+    return;
+  }
+  try {
+    const lista = await navigator.mediaDevices.enumerateDevices();
+    const saidas = lista.filter((d) => d.kind === "audiooutput" && d.deviceId);
+    if (!saidas.length) {
+      eqSinkWrap.hidden = true;
+      return;
+    }
+    const atual = audio.sinkId || "default";
+    eqOutputDevice.replaceChildren(...saidas.map((d, idx) => {
+      const opt = document.createElement("option");
+      opt.value = d.deviceId;
+      opt.textContent = d.label || (d.deviceId === "default" ? "Saída padrão do sistema" : `Saída de áudio ${idx + 1}`);
+      return opt;
+    }));
+    eqOutputDevice.value = saidas.some((d) => d.deviceId === atual) ? atual : saidas[0].deviceId;
+    eqSinkWrap.hidden = false;
+  } catch {
+    eqSinkWrap.hidden = true;
+  }
+}
+
+eqOutputDevice?.addEventListener("change", async () => {
+  const sinkId = eqOutputDevice.value;
+  try {
+    if (typeof audio.setSinkId === "function") await audio.setSinkId(sinkId);
+    const audioB = byId("audio-player-b");
+    if (audioB && typeof audioB.setSinkId === "function") await audioB.setSinkId(sinkId);
+    const rotulo = eqOutputDevice.options[eqOutputDevice.selectedIndex]?.textContent || "selecionada";
+    notify(`Saída de áudio: ${rotulo}`);
+  } catch {
+    notify("Não foi possível trocar a saída de áudio neste dispositivo.", true);
+  }
+});
+eqToggle?.addEventListener("click", () => {
+  if (!eqPanel.hidden) void atualizarDispositivosDeSaida();
+});
+
+sincronizarBotaoExportarLrc();
+montarEstudioDaVitrine();
+sincronizarEstudioDaVitrine();
+document.addEventListener("visibilitychange", () => {
+  sincronizarAnimacaoDaBarraOndulada();
+});
+
+// BOTAO VOLTAR DO ANDROID — fecha dialogos, vitrine, gavetas ou historico SPA
+// ===========================================================================
+// Retornar `true` consome o gesto no WebView; retornar `false` permite ao
+// `MainActivity.onBackPressed` chamar `moveTaskToBack(true)` sem encerrar o
+// audio em segundo plano.
+if (typeof window !== "undefined") {
+  window.__roquetifyConsumirVoltar = () => {
+    // 1. Qualquer <dialog[open]> aberto (fecha o mais ao topo)
+    const dialogosAbertos = [...document.querySelectorAll("dialog[open]")];
+    if (dialogosAbertos.length > 0) {
+      const topo = dialogosAbertos[dialogosAbertos.length - 1];
+      try { topo.close(); } catch { topo.removeAttribute("open"); }
+      return true;
+    }
+
+    // 2. Vitrine aberta (fecha ajustes internos primeiro, depois a vitrine)
+    const vitrineEl = byId("vitrine");
+    if (vitrine?.estaAberta?.() || (vitrineEl && !vitrineEl.hidden)) {
+      if (fecharOPainelDeAjustes()) return true;
+      if (vitrine?.estaAberta?.()) alternarAVitrine();
+      else vitrineEl.hidden = true;
+      return true;
+    }
+
+    // 3. Gavetas, menus e overlays abertos (fila, letra, EQ, ferramentas, ajuda, mini-player)
+    if (trackContextMenu && !trackContextMenu.hidden) {
+      closeTrackMenu();
+      return true;
+    }
+    if (queuePanel && !queuePanel.hidden) {
+      queuePanel.hidden = true;
+      queueToggle?.setAttribute("aria-pressed", "false");
+      return true;
+    }
+    if (lyricsPanel && !lyricsPanel.hidden) {
+      lyricsPanel.hidden = true;
+      lyricsToggle?.setAttribute("aria-pressed", "false");
+      return true;
+    }
+    if (eqPanel && !eqPanel.hidden) {
+      eqPanel.hidden = true;
+      eqToggle?.setAttribute("aria-pressed", "false");
+      return true;
+    }
+    if (toolsPanel && !toolsPanel.hidden) {
+      fecharOPainelDeFerramentas();
+      return true;
+    }
+    if (maisOuvidosPainel && !maisOuvidosPainel.hidden) {
+      fecharOMaisOuvidos();
+      return true;
+    }
+    const ajudaEl = byId("ajuda-panel");
+    if (ajudaEl && !ajudaEl.hidden) {
+      const fecharAjudaBtn = byId("ajuda-fechar");
+      if (fecharAjudaBtn) fecharAjudaBtn.click();
+      else ajudaEl.hidden = true;
+      return true;
+    }
+    if (miniPlayerEnabled) {
+      toggleMiniPlayer();
+      return true;
+    }
+
+    // 4. Historico interno da SPA (com o mesmo guard de `historyBack`)
+    if (telasAtras > 0) {
+      telasAtras -= 1;
+      voltandoAgora = true;
+      history.back();
+      return true;
+    }
+
+    // 5. Nada para consumir: deixa o Android enviar a Activity para segundo plano
+    return false;
+  };
+}

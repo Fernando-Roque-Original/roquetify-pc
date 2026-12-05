@@ -74,9 +74,17 @@ const CORES_DE_FUNDO = Object.freeze({
   soft: "#141d2a",
   fluent: "#202024",
   galaxy: "#120a24",
-  // ***E este e o unico CLARO*** - *medido: `#e8ecf2`, luminancia `0.87`.*
+  // ***E este e o unico CLARO entre os oito originais*** - *medido: `#e8ecf2`, luminancia `0.87`.*
   hazy: "#e8ecf2",
   retroblur: "#221a15",
+  ocean: "#08202f",
+  wine: "#2a0d1c",
+  paper: "#eae3d6",
+  mint: "#e3efeb",
+  catppuccin: "#1e1e2e",
+  dracula: "#191a21",
+  amethyst: "#0f0d19",
+  nord: "#1c2028",
 });
 
 // ===========================================================================

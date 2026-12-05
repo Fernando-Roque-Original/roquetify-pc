@@ -192,11 +192,44 @@ export const TEMAS_DO_ROQUETIFY = Object.freeze([
   },
 ]);
 
+/** Os quatro temas icônicos MIT assimilados na Onda 4. */
+export const TEMAS_ASSIMILADOS = Object.freeze([
+  {
+    id: "catppuccin",
+    nome: "Catppuccin Mocha",
+    origem: "do Catppuccin",
+    credito: "Catppuccin / Spicetify (MIT)",
+    amostras: ["#1e1e2e", "#181825", "#313244"],
+  },
+  {
+    id: "dracula",
+    nome: "Dracula",
+    origem: "do Dracula",
+    credito: "Dracula Theme / Spicetify (MIT)",
+    amostras: ["#191a21", "#282a36", "#383a59"],
+  },
+  {
+    id: "amethyst",
+    nome: "Amethyst",
+    origem: "do Amethyst",
+    credito: "Geoxor Amethyst (MIT)",
+    amostras: ["#0f0d19", "#171426", "#241f3b"],
+  },
+  {
+    id: "nord",
+    nome: "Nord Aurora",
+    origem: "do Nord",
+    credito: "Arctic Ice Studio / Spicetify (MIT)",
+    amostras: ["#1c2028", "#242933", "#2e3440"],
+  },
+]);
+
 /** **A galeria inteira, na ordem em que aparece.** */
 export const GALERIA_DE_TEMAS = Object.freeze([
   ...TEMAS_DO_APP,
   ...TEMAS_DO_SPICETIFY,
   ...TEMAS_DO_ROQUETIFY,
+  ...TEMAS_ASSIMILADOS,
 ]);
 
 /**

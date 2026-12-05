@@ -1,5 +1,5 @@
 // JavaScript/Electron 38+/Windows x64 — processo principal do Roquetify Desktop.
-import { app, BrowserWindow, Menu, ipcMain, shell } from "electron";
+import { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, shell } from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
@@ -58,6 +58,28 @@ function caminhoDoFfmpeg() {
   return null;
 }
 let appServer;
+let bloqueioEnergiaId = null;
+
+function ativarBloqueioEnergia() {
+  try {
+    if (bloqueioEnergiaId !== null && powerSaveBlocker.isStarted(bloqueioEnergiaId)) return;
+    bloqueioEnergiaId = powerSaveBlocker.start("prevent-app-suspension");
+  } catch {
+    bloqueioEnergiaId = null;
+  }
+}
+
+function liberarBloqueioEnergia() {
+  try {
+    if (bloqueioEnergiaId !== null && powerSaveBlocker.isStarted(bloqueioEnergiaId)) {
+      powerSaveBlocker.stop(bloqueioEnergiaId);
+    }
+  } catch {
+    // Falha ao liberar o bloqueio nao impede fechamento da janela ou do app.
+  } finally {
+    bloqueioEnergiaId = null;
+  }
+}
 
 // ===========================================================================
 // O `#2101` — A JANELA NASCE SEM A BARRA DO SISTEMA — *e e uma constante so*
@@ -133,6 +155,177 @@ if (process.env.ROQUETIFY_DEBUG) {
 // forem definidos.
 let appOrigin = null;
 const normalBounds = new WeakMap();
+const miniPlayerAtivo = new WeakMap();
+const miniPlayerTimers = new WeakMap();
+const estavaMaximizadaAntesDoMini = new WeakMap();
+
+const MINI_LARGURA = 440;
+const MINI_ALTURA = 268;
+const MINI_LARGURA_MIN = 360;
+const MINI_ALTURA_MIN = 244;
+const LARGURA_MINIMA = 980;
+const ALTURA_MINIMA = 680;
+const WORKAREA_FALLBACK = Object.freeze({ x: 0, y: 0, width: 1280, height: 720 });
+
+function limitarIntervalo(valor, minimo, maximo) {
+  if (maximo < minimo) return minimo;
+  return Math.min(maximo, Math.max(minimo, valor));
+}
+
+function sanitizarRetangulo(obj) {
+  if (!obj || typeof obj !== "object") return null;
+  const width = Number.isFinite(obj.width) ? Math.round(obj.width) : null;
+  const height = Number.isFinite(obj.height) ? Math.round(obj.height) : null;
+  if (!width || !height || width <= 0 || height <= 0) return null;
+  const x = Number.isFinite(obj.x) ? Math.round(obj.x) : null;
+  const y = Number.isFinite(obj.y) ? Math.round(obj.y) : null;
+  return x !== null && y !== null ? { x, y, width, height } : { width, height };
+}
+
+function obterDisplaysVisiveis() {
+  try {
+    const todos = screen.getAllDisplays?.();
+    if (Array.isArray(todos) && todos.length > 0) return todos;
+  } catch { /* fallback */ }
+  try {
+    const primario = screen.getPrimaryDisplay?.();
+    if (primario?.workArea) return [primario];
+  } catch { /* fallback */ }
+  return [{ workArea: WORKAREA_FALLBACK }];
+}
+
+function obterWorkArea(referencia) {
+  try {
+    if (
+      referencia &&
+      Number.isFinite(referencia.x) &&
+      Number.isFinite(referencia.y) &&
+      Number.isFinite(referencia.width) &&
+      Number.isFinite(referencia.height) &&
+      referencia.width > 0 &&
+      referencia.height > 0
+    ) {
+      const display = screen.getDisplayMatching({
+        x: Math.round(referencia.x),
+        y: Math.round(referencia.y),
+        width: Math.round(referencia.width),
+        height: Math.round(referencia.height),
+      });
+      if (display?.workArea && display.workArea.width > 0 && display.workArea.height > 0) {
+        return display.workArea;
+      }
+    }
+    const primario = screen.getPrimaryDisplay?.();
+    if (primario?.workArea && primario.workArea.width > 0 && primario.workArea.height > 0) {
+      return primario.workArea;
+    }
+  } catch { /* fallback */ }
+  return WORKAREA_FALLBACK;
+}
+
+function fallbackNormalBounds(workArea) {
+  const wa = workArea && workArea.width > 0 && workArea.height > 0 ? workArea : WORKAREA_FALLBACK;
+  const width = Math.min(1280, Math.max(960, wa.width - 120));
+  const height = Math.min(820, Math.max(660, wa.height - 100));
+  const larguraFinal = Math.round(Math.min(width, wa.width));
+  const alturaFinal = Math.round(Math.min(height, wa.height));
+  const x = Math.round(wa.x + Math.max(0, (wa.width - larguraFinal) / 2));
+  const y = Math.round(wa.y + Math.max(0, (wa.height - alturaFinal) / 2));
+  return { x, y, width: larguraFinal, height: alturaFinal };
+}
+
+function normalBoundsEhValido(bounds, workArea) {
+  const limpo = sanitizarRetangulo(bounds);
+  if (!limpo) return false;
+  const wa = workArea && workArea.width > 0 && workArea.height > 0 ? workArea : WORKAREA_FALLBACK;
+  return (
+    limpo.width >= 720 &&
+    limpo.height >= 500 &&
+    limpo.width < wa.width * 0.96 &&
+    limpo.height < wa.height * 0.96
+  );
+}
+
+function resolverNormalBoundsAoEntrar({
+  atual,
+  estavaMaximizada,
+  estavaTelaCheia,
+  jaEstavaEmMini,
+  anteriorNormal,
+  workArea,
+}) {
+  const atualLimpo = sanitizarRetangulo(atual);
+  if (
+    !estavaMaximizada &&
+    !estavaTelaCheia &&
+    !jaEstavaEmMini &&
+    atualLimpo &&
+    atualLimpo.width >= 720 &&
+    atualLimpo.height >= 500
+  ) {
+    return atualLimpo;
+  }
+  if (normalBoundsEhValido(anteriorNormal, workArea)) {
+    return sanitizarRetangulo(anteriorNormal);
+  }
+  return fallbackNormalBounds(workArea);
+}
+
+function resolverMiniBounds(miniSalvo, workArea, displays = []) {
+  const waPadrao = workArea && workArea.width > 0 && workArea.height > 0 ? workArea : WORKAREA_FALLBACK;
+  const listaDisplays = Array.isArray(displays) && displays.length > 0
+    ? displays
+    : [{ workArea: waPadrao }];
+
+  if (miniSalvo && Number.isFinite(miniSalvo.x) && Number.isFinite(miniSalvo.y)) {
+    const sx = Math.round(miniSalvo.x);
+    const sy = Math.round(miniSalvo.y);
+    const displayVisivel = listaDisplays.find((d) => {
+      const wa = d?.workArea;
+      if (!wa || wa.width <= 0 || wa.height <= 0) return false;
+      return (
+        sx + MINI_LARGURA > wa.x + 40 &&
+        sx < wa.x + wa.width - 40 &&
+        sy + MINI_ALTURA > wa.y + 40 &&
+        sy < wa.y + wa.height - 40
+      );
+    });
+    if (displayVisivel) {
+      const wa = displayVisivel.workArea;
+      return {
+        x: Math.round(limitarIntervalo(sx, wa.x, Math.max(wa.x, wa.x + wa.width - MINI_LARGURA))),
+        y: Math.round(limitarIntervalo(sy, wa.y, Math.max(wa.y, wa.y + wa.height - MINI_ALTURA))),
+        width: MINI_LARGURA,
+        height: MINI_ALTURA,
+      };
+    }
+  }
+
+  const xPadrao = waPadrao.x + waPadrao.width - MINI_LARGURA - 24;
+  const yPadrao = waPadrao.y + waPadrao.height - MINI_ALTURA - 24;
+  return {
+    x: Math.round(limitarIntervalo(xPadrao, waPadrao.x, Math.max(waPadrao.x, waPadrao.x + waPadrao.width - MINI_LARGURA))),
+    y: Math.round(limitarIntervalo(yPadrao, waPadrao.y, Math.max(waPadrao.y, waPadrao.y + waPadrao.height - MINI_ALTURA))),
+    width: MINI_LARGURA,
+    height: MINI_ALTURA,
+  };
+}
+
+function clampingNormalBounds(candidato, workArea) {
+  const wa = workArea && workArea.width > 0 && workArea.height > 0 ? workArea : WORKAREA_FALLBACK;
+  const base = sanitizarRetangulo(candidato) ?? fallbackNormalBounds(wa);
+  const maxW = Math.max(LARGURA_MINIMA, wa.width);
+  const maxH = Math.max(ALTURA_MINIMA, wa.height);
+  const width = Math.round(limitarIntervalo(base.width, LARGURA_MINIMA, maxW));
+  const height = Math.round(limitarIntervalo(base.height, ALTURA_MINIMA, maxH));
+  const x = Number.isFinite(base.x)
+    ? Math.round(limitarIntervalo(base.x, wa.x, Math.max(wa.x, wa.x + wa.width - width)))
+    : Math.round(wa.x + Math.max(0, (wa.width - width) / 2));
+  const y = Number.isFinite(base.y)
+    ? Math.round(limitarIntervalo(base.y, wa.y, Math.max(wa.y, wa.y + wa.height - height)))
+    : Math.round(wa.y + Math.max(0, (wa.height - height) / 2));
+  return { x, y, width, height };
+}
 
 /**
  * DOWNLOAD EM ARQUIVO DE VERDADE — adicionado 2026-10-20
@@ -205,27 +398,44 @@ async function lerJanelaSalva() {
   try {
     const bruto = await readFile(arquivoDeJanela(), "utf8");
     const dados = JSON.parse(bruto);
-    const numeros = ["x", "y", "width", "height", "miniX", "miniY"];
-    const limpo = {};
-    for (const k of numeros) {
-      const v = dados?.[k];
-      limpo[k] = Number.isFinite(v) ? Math.round(v) : null;
-    }
+    const boundsNormais = sanitizarRetangulo(dados?.normalBounds)
+      ?? sanitizarRetangulo({ x: dados?.x, y: dados?.y, width: dados?.width, height: dados?.height });
+    const miniSalvo = sanitizarRetangulo(dados?.miniBounds)
+      ?? (Number.isFinite(dados?.miniX) && Number.isFinite(dados?.miniY)
+        ? { x: Math.round(dados.miniX), y: Math.round(dados.miniY), width: MINI_LARGURA, height: MINI_ALTURA }
+        : null);
+    // **O sinal tem de ser EXPLICITO, e nao a existencia de `miniX`.**
+    // A primeira versao usava `miniX`/`miniY` como "estava em mini" — e eles
+    // passam a existir depois do PRIMEIRO salvamento, **mesmo sem nunca ter
+    // ligado o mini player.** A janela nasceria em mini para sempre.
+    //
+    // > *Um campo que sempre existe nao distingue nada.*
+    const emMiniPlayer = dados?.emMiniPlayer === true || dados?.estavaEmMini === true;
+    const estavaMaximizada = dados?.estavaMaximizada === true;
     return {
-      normal: limpo.width && limpo.height ? { x: limpo.x, y: limpo.y, width: limpo.width, height: limpo.height } : null,
-      // **O sinal tem de ser EXPLICITO, e nao a existencia de `miniX`.**
-      // A primeira versao usava `miniX`/`miniY` como "estava em mini" — e eles
-      // passam a existir depois do PRIMEIRO salvamento, **mesmo sem nunca ter
-      // ligado o mini player.** A janela nasceria em mini para sempre.
-      //
-      // > *Um campo que sempre existe nao distingue nada.*
-      mini: dados?.estavaEmMini === true,
-      miniX: limpo.miniX,
-      miniY: limpo.miniY,
+      normal: boundsNormais,
+      normalBounds: boundsNormais,
+      mini: emMiniPlayer,
+      emMiniPlayer,
+      estavaEmMini: emMiniPlayer,
+      estavaMaximizada,
+      miniBounds: miniSalvo,
+      miniX: miniSalvo?.x ?? null,
+      miniY: miniSalvo?.y ?? null,
     };
   } catch {
     // Primeira execucao: o arquivo nao existe. **E isso nao e erro.**
-    return { normal: null, mini: null };
+    return {
+      normal: null,
+      normalBounds: null,
+      mini: false,
+      emMiniPlayer: false,
+      estavaEmMini: false,
+      estavaMaximizada: false,
+      miniBounds: null,
+      miniX: null,
+      miniY: null,
+    };
   }
 }
 
@@ -575,98 +785,118 @@ ipcMain.handle("roquetify:janela:estado", async (event) => {
 ipcMain.handle("roquetify:set-mini-player", async (event, enabled) => {
   if (!veioDoApp(event)) return recusarPorOrigem("roquetify:set-mini-player");
   const window = BrowserWindow.fromWebContents(event.sender);
-  if (!window || window.isDestroyed()) return false;
+  if (!window || window.isDestroyed()) return { ok: false, emMiniPlayer: false, bounds: null };
+
+  const ligar = enabled === true;
+  const timerAnterior = miniPlayerTimers.get(window);
+  if (timerAnterior) {
+    clearTimeout(timerAnterior);
+    miniPlayerTimers.delete(window);
+  }
+
   // O que ja estava guardado em DISCO. **Lido a cada chamada, e nao em cache:**
   // o arquivo e a unica fonte da verdade sobre "onde a janela estava antes", e
   // um cache em memoria reintroduziria o defeito que isto conserta.
-  const salvo = await lerJanelaSalva();
-  if (enabled === true) {
-    const antes = window.getBounds();
-    normalBounds.set(window, antes);
-    window.setAlwaysOnTop(true, "floating");
-    // =======================================================================
-    // AS MEDIDAS DO MINI PLAYER - e o numero que o CONTEUDO pede
-    // =======================================================================
-    // MEDIDO com a sonda `medir-altura-do-mini-player.py`, com uma faixa
-    // tocando e o `is-mini-player` ligado, subindo a janela em passos:
-    //
-    //     altura   capa/titulo   transporte   ferramentas   precisa   veredito
-    //      130px        68px         64px          44px      208px   VAZA (top=-39)
-    //      160px        68px         64px          44px      208px   VAZA (top=-24)
-    //      180px        68px         64px          44px      208px   VAZA (top=-14)
-    //      200px        68px         64px          44px      208px   VAZA (top=-4)
-    //      220px        68px         64px          44px      208px   OK
-    //
-    // **O conteudo pede 208px** - *68 da capa + 64 do transporte + 44 das
-    // ferramentas + os `gap` de 16* - **e a janela abria em 190, com minimo de
-    // 150.** *A capa e o titulo ficavam com `y` negativo: fora da tela por cima,
-    // que e o print do operador.*
-    //
-    // > *O mini player estava bem desenhado, e a janela era MENOR que o desenho.*
-    //
-    // -----------------------------------------------------------------------
-    // E ESTE NUMERO MORA EM DOIS ARQUIVOS
-    // -----------------------------------------------------------------------
-    // O layout do mini player esta no `styles.css` e a janela esta aqui.
-    // **Se a capa, a fonte ou os `gap` mudarem la, este numero muda junto - e
-    // nada avisa.** *Foi assim que este defeito nasceu.*
-    //
-    //     minimo    236  = 224 do conteudo + 12 de margem
-    //     abertura  276  = 236 + 40, para a barra de titulo do Windows
-    //
-    // -----------------------------------------------------------------------
-    // E A JANELA MAXIMIZADA NAO ENCOLHE - foi isso que o operador viu
-    // -----------------------------------------------------------------------
-    // O print dele mostra uma janela de **1903px de largura** com o conteudo do
-    // mini player espremido no meio, e a frase que explica tudo:
-    //
-    //     "o nosso mini atualmente nem vira mini, vira so mais uma guia"
-    //
-    // **A causa: `setSize` e `setBounds` sao IGNORADOS pelo gerenciador de
-    // janelas do Windows quando a janela esta MAXIMIZADA.** *O `setMinimumSize`
-    // aplica mesmo assim - e era por isso que so ele parecia funcionar.*
-    //
-    // > *A janela ficava do tamanho da tela, e o CSS desenhava o mini player la
-    // > dentro.*
-    //
-    // E POR QUE AS SONDAS NAO PEGARAM: *as tres medicoes do mini player usaram
-    // `set_viewport_size` do Playwright - que muda o tamanho da PAGINA, e nao o
-    // da janela do sistema.* **O instrumento nunca teve o cenario: uma janela
-    // maximizada.** *E a mesma familia das outras - o dock sem musica, a chave
-    // inventada, a classe errada. **O cenario e parte da medicao.***
-    if (window.isMaximized()) window.unmaximize();
-    if (window.isFullScreen()) window.setFullScreen(false);
-    // **E o numero muda quando a CAPA muda.** *Eu escrevi `220` quando a capa do
-    // mini player tinha `68px` no CSS; vinte minutos depois eu a mudei para `84`
-    // e o `220` ficou velho na mesma hora.*
-    //
-    //     a capa 84 + o transporte 64 + as ferramentas 44 + os `gap` de 32 = 224
-    //
-    // *A sonda `verificar-a-janela-do-mini-player.py` le os DOIS arquivos e
-    // compara - **e foi ela que pegou, porque nenhuma medicao de tela compara
-    // dois arquivos.***
-    window.setMinimumSize(420, 236);
-    window.setSize(480, 276, true);
-    // Onde ela estava, E onde o mini vai ficar. **Guardar as duas medidas e o
-    // que permite reabrir no mini player sem perder o "antes".**
-    await salvarJanela({
-      ...antes,
-      estavaEmMini: true,
-      miniX: window.getBounds().x,
-      miniY: window.getBounds().y,
+  const anterior = await lerJanelaSalva();
+  if (window.isDestroyed()) return { ok: false, emMiniPlayer: false, bounds: null };
+
+  const displays = obterDisplaysVisiveis();
+  const boundsAtuais = window.getBounds();
+  const workArea = obterWorkArea(boundsAtuais);
+
+  if (ligar) {
+    const estavaMaximizada = window.isMaximized();
+    const estavaTelaCheia = window.isFullScreen();
+    const jaEstavaEmMini = miniPlayerAtivo.get(window) === true && !estavaMaximizada && !estavaTelaCheia;
+    const estavaMaximizadaSalva = jaEstavaEmMini
+      ? (estavaMaximizadaAntesDoMini.get(window) ?? anterior.estavaMaximizada) === true
+      : estavaMaximizada;
+
+    const normalCandidato = normalBounds.get(window) ?? anterior.normalBounds;
+    const boundsNormais = resolverNormalBoundsAoEntrar({
+      atual: boundsAtuais,
+      estavaMaximizada,
+      estavaTelaCheia,
+      jaEstavaEmMini,
+      anteriorNormal: normalCandidato,
+      workArea,
     });
-  } else {
-    // **Ao SAIR, o `setBounds` tambem falharia numa janela maximizada** - mas
-    // aqui ela ja foi desmaximizada na entrada. *Ainda assim, restaurar o
-    // `maximized` se o usuario estava nesse estado antes e o certo.*
-    window.setAlwaysOnTop(false);
-    window.setMinimumSize(980, 680);
-    // A memoria primeiro (a sessao atual), e o DISCO depois (a anterior).
-    const bounds = normalBounds.get(window) ?? salvo.normal;
-    if (bounds) window.setBounds(bounds, true);
-    await salvarJanela({ ...(bounds ?? window.getBounds()), estavaEmMini: false });
+    normalBounds.set(window, boundsNormais);
+    estavaMaximizadaAntesDoMini.set(window, estavaMaximizadaSalva);
+
+    const alvoMini = resolverMiniBounds(
+      jaEstavaEmMini ? boundsAtuais : anterior.miniBounds,
+      workArea,
+      displays
+    );
+
+    await salvarJanela({
+      ...boundsNormais,
+      emMiniPlayer: true,
+      estavaEmMini: true,
+      estavaMaximizada: estavaMaximizadaSalva,
+      normalBounds: boundsNormais,
+      miniBounds: alvoMini,
+      miniX: alvoMini.x,
+      miniY: alvoMini.y,
+    });
+    if (window.isDestroyed()) return { ok: false, emMiniPlayer: false, bounds: null };
+
+    if (estavaTelaCheia) window.setFullScreen(false);
+    if (estavaMaximizada) window.unmaximize();
+    window.setResizable(true);
+    window.setMinimumSize(MINI_LARGURA_MIN, MINI_ALTURA_MIN);
+    window.setAlwaysOnTop(true, "floating");
+    window.setBounds(alvoMini, false);
+    miniPlayerAtivo.set(window, true);
+
+    const timerDwm = setTimeout(() => {
+      miniPlayerTimers.delete(window);
+      const estadoMiniAtual = miniPlayerAtivo.get(window) === true;
+      if (!window.isDestroyed() && estadoMiniAtual) {
+        const b = window.getBounds();
+        if (b.width > MINI_LARGURA + 80 || b.height > MINI_ALTURA + 80) {
+          if (window.isMaximized()) window.unmaximize();
+          window.setMinimumSize(MINI_LARGURA_MIN, MINI_ALTURA_MIN);
+          window.setBounds(alvoMini, false);
+        }
+      }
+    }, 60);
+    miniPlayerTimers.set(window, timerDwm);
+
+    return { ok: true, emMiniPlayer: true, bounds: alvoMini };
   }
-  return true;
+
+  const miniBounds = sanitizarRetangulo(boundsAtuais)
+    ?? anterior.miniBounds
+    ?? resolverMiniBounds(null, workArea, displays);
+  miniPlayerAtivo.set(window, false);
+
+  window.setAlwaysOnTop(false);
+  window.setMinimumSize(LARGURA_MINIMA, ALTURA_MINIMA);
+
+  const candidatoNormal = normalBounds.get(window) ?? anterior.normalBounds;
+  const workAreaNormal = obterWorkArea(candidatoNormal ?? boundsAtuais);
+  const alvoNormal = clampingNormalBounds(candidatoNormal, workAreaNormal);
+  window.setBounds(alvoNormal, false);
+
+  const deveMaximizar = (estavaMaximizadaAntesDoMini.get(window) ?? anterior.estavaMaximizada) === true;
+  estavaMaximizadaAntesDoMini.set(window, false);
+  if (deveMaximizar) window.maximize();
+
+  normalBounds.set(window, alvoNormal);
+  await salvarJanela({
+    ...alvoNormal,
+    emMiniPlayer: false,
+    estavaEmMini: false,
+    estavaMaximizada: false,
+    miniBounds,
+    miniX: miniBounds.x,
+    miniY: miniBounds.y,
+    normalBounds: alvoNormal,
+  });
+
+  return { ok: true, emMiniPlayer: false, bounds: alvoNormal };
 });
 
 /**
@@ -704,18 +934,31 @@ async function createWindow(origemCrua) {
   // *Os dois lados leem o mesmo "sim", de duas fontes diferentes, e chegam ao
   // mesmo estado.*
   const ondeEstava = await lerJanelaSalva();
-  const medidaNormal = ondeEstava.normal ?? { width: 1440, height: 900 };
+  const displays = obterDisplaysVisiveis();
+  const workAreaInicial = obterWorkArea(ondeEstava.miniBounds ?? ondeEstava.normalBounds);
+  const medidaNormal = ondeEstava.normalBounds
+    ? clampingNormalBounds(ondeEstava.normalBounds, obterWorkArea(ondeEstava.normalBounds))
+    : { width: 1440, height: 900 };
   // O sinal explicito. **E a variavel de ambiente permite abrir em mini sem
   // mexer no arquivo** — util para testar a janela pequena sem sujar os dados
   // do usuario.
   const nasceEmMini = (ondeEstava.mini === true || process.env.ROQUETIFY_MINI === "1")
     && process.env.ROQUETIFY_MINI !== "0";
+  const miniInicial = nasceEmMini
+    ? resolverMiniBounds(ondeEstava.miniBounds, workAreaInicial, displays)
+    : null;
 
   const window = new BrowserWindow({
     ...(nasceEmMini
-      ? { width: 480, height: 190, minWidth: 420, minHeight: 150, alwaysOnTop: true,
-          ...(Number.isFinite(ondeEstava.miniX) ? { x: ondeEstava.miniX, y: ondeEstava.miniY } : {}) }
-      : { ...medidaNormal, minWidth: 980, minHeight: 680 }),
+      ? {
+          ...miniInicial,
+          width: MINI_LARGURA,
+          height: MINI_ALTURA,
+          minWidth: MINI_LARGURA_MIN,
+          minHeight: MINI_ALTURA_MIN,
+          alwaysOnTop: true,
+        }
+      : { ...medidaNormal, minWidth: LARGURA_MINIMA, minHeight: ALTURA_MINIMA }),
     backgroundColor: "#0a0a0a",
     title: "Roquetify",
     show: false,
@@ -818,6 +1061,13 @@ async function createWindow(origemCrua) {
       webSecurity: true
     }
   });
+
+  if (nasceEmMini) {
+    window.setAlwaysOnTop(true, "floating");
+    miniPlayerAtivo.set(window, true);
+    if (ondeEstava.normalBounds) normalBounds.set(window, ondeEstava.normalBounds);
+    estavaMaximizadaAntesDoMini.set(window, ondeEstava.estavaMaximizada === true);
+  }
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
@@ -931,6 +1181,20 @@ async function createWindow(origemCrua) {
   for (const evento of ["maximize", "unmaximize", "restore", "resize", "focus", "enter-full-screen", "leave-full-screen"]) {
     window.on(evento, contarOEstadoDaJanela);
   }
+
+  // Impede o sistema operacional de suspender o app enquanto houver áudio tocando.
+  window.webContents.on("media-started-playing", () => ativarBloqueioEnergia());
+  window.webContents.on("media-paused", () => liberarBloqueioEnergia());
+  window.on("closed", () => {
+    const timer = miniPlayerTimers.get(window);
+    if (timer) {
+      clearTimeout(timer);
+      miniPlayerTimers.delete(window);
+    }
+    miniPlayerAtivo.delete(window);
+    estavaMaximizadaAntesDoMini.delete(window);
+    liberarBloqueioEnergia();
+  });
 
   window.loadURL(`${origin}/#/home`);
 }
@@ -1099,4 +1363,7 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => appServer?.close());
+app.on("before-quit", () => {
+  liberarBloqueioEnergia();
+  appServer?.close();
+});

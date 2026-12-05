@@ -198,7 +198,29 @@ const SHELL = [
   // A CAPA e a GALERIA. Importados pelo `qol-ui.mjs` — **sem eles no shell, a
   // primeira visita offline derruba o boot.** O `sw.test.js` avisa.
   "./src/preset-capa.mjs?v=79",
-  "./src/galeria-de-visuais.mjs?v=79"
+  "./src/galeria-de-visuais.mjs?v=79",
+  // Onda 2 & 3 (MIT): capas com recovery automatico, Pedraotify core, DSP,
+  // espectro perceptual, fingerprint canonico e brilho/onda em cadeia real.
+  "./src/track-fingerprint.mjs",
+  "./src/pedraotify-core.mjs",
+  "./src/capa-resolver.mjs",
+  "./src/espectro-perceptual.mjs",
+  "./src/equalizador-dsp.mjs",
+  "./src/sombra-suave.mjs",
+  "./src/brilho-e-onda.mjs",
+  // Onda 4 (MIT + clean-room): Fisher-Yates shuffle, bloqueio, playlists inteligentes,
+  // paleta de comandos Ctrl+K, loop A-B + fade de sono e aura dinamica da capa.
+  "./src/fila-shuffle.mjs",
+  "./src/lista-bloqueio.mjs",
+  "./src/playlists-inteligentes.mjs",
+  "./src/paleta-de-comandos.mjs",
+  "./src/estudio-controles.mjs",
+  "./src/ambiente-da-capa.mjs",
+  // Onda 5 (clean-room): barra de progresso senoidal e estudio glass na vitrine.
+  "./src/barra-ondulada.mjs",
+  "./src/vitrine-estudio.mjs",
+  // Onda 6 (clean-room): deduplicacao de reuploads e radio inteligente por genero.
+  "./src/fila-inteligente.mjs"
 ];
 
 // A identidade acompanha as URLs do shell: alterar uma versão ou adicionar um

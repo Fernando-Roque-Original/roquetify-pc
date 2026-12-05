@@ -33,7 +33,10 @@
 //   continua no caminho original. **O EQ nunca e a razao de uma musica nao
 //   tocar** — e a razao de este modulo devolver estado em vez de lancar.
 
-import { BANDAS, PRESETS, normalizarGanhos, ganhosDoPreset, Q_PADRAO } from './equalizador.mjs?v=70';
+import {
+  BANDAS, PRESETS, FATORES_Q_BANDAS, calcularHeadroomEQ, validarEfeitoDSP,
+  normalizarGanhos, ganhosDoPreset, Q_PADRAO
+} from './equalizador.mjs?v=70';
 
 /**
  * Cria (uma vez) e mantem a cadeia do equalizador ligada a um elemento <audio>.
@@ -46,8 +49,29 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
   let contexto = null;
   let fonte = null;
   let filtros = [];
+  let preampGain = null;
+  let limiter = null;
+  let lowpassFiltro = null;
+  let panner8d = null;
+  let lfo8d = null;
+  let lfoGain8d = null;
+  let ultimoNo = null;
   let ligado = false;
+  let efeitoAtivo = 'desligado';
   let falha = null;
+
+  function desligarLfo8d() {
+    if (lfo8d) {
+      try { lfo8d.stop(); } catch { /* ja parado */ }
+      try { lfo8d.disconnect(); } catch { /* segue */ }
+      lfo8d = null;
+    }
+    if (lfoGain8d) {
+      try { lfoGain8d.disconnect(); } catch { /* segue */ }
+      lfoGain8d = null;
+    }
+    if (panner8d?.pan) panner8d.pan.value = 0;
+  }
 
   /**
    * Monta a cadeia, se ainda nao existir.
@@ -70,21 +94,48 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
 
       fonte = contexto.createMediaElementSource(audio);
 
-      // A cadeia: fonte -> filtro[0] -> ... -> filtro[9] -> destino.
+      // A cadeia: fonte -> filtro[0] -> ... -> filtro[9] -> [preamp] -> [limiter] -> [panner] -> destino.
+      // Em ambientes/mocks minimos (sem createGain/createDynamicsCompressor), liga direto
+      // filtro[9] -> contexto.destination preservando compatibilidade total.
       filtros = BANDAS.map((hz, i) => {
         const f = contexto.createBiquadFilter();
-        // As PONTAS sao prateleira, nao sino. Um sino em 31 Hz atenuaria
-        // tambem tudo abaixo dele, que nao esta sendo processado; com
-        // prateleira o extremo age sobre toda a faixa que sobra.
         f.type = i === 0 ? 'lowshelf' : i === BANDAS.length - 1 ? 'highshelf' : 'peaking';
         f.frequency.value = hz;
-        if (f.type === 'peaking') f.Q.value = Q_PADRAO;
+        if (f.type === 'peaking') f.Q.value = FATORES_Q_BANDAS?.[i] ?? Q_PADRAO;
         f.gain.value = 0;
         return f;
       });
 
       let anterior = fonte;
       for (const f of filtros) { anterior.connect(f); anterior = f; }
+
+      if (typeof contexto.createGain === 'function') {
+        preampGain = contexto.createGain();
+        if (preampGain?.gain) preampGain.gain.value = 1;
+        anterior.connect(preampGain);
+        anterior = preampGain;
+      }
+
+      if (typeof contexto.createDynamicsCompressor === 'function') {
+        limiter = contexto.createDynamicsCompressor();
+        const cfg = calcularHeadroomEQ([]).limiter;
+        if (limiter.threshold) limiter.threshold.value = cfg.threshold;
+        if (limiter.knee) limiter.knee.value = cfg.knee;
+        if (limiter.ratio) limiter.ratio.value = cfg.ratio;
+        if (limiter.attack) limiter.attack.value = cfg.attack;
+        if (limiter.release) limiter.release.value = cfg.release;
+        anterior.connect(limiter);
+        anterior = limiter;
+      }
+
+      if (typeof contexto.createStereoPanner === 'function') {
+        panner8d = contexto.createStereoPanner();
+        if (panner8d?.pan) panner8d.pan.value = 0;
+        anterior.connect(panner8d);
+        anterior = panner8d;
+      }
+
+      ultimoNo = anterior;
       // A RECONEXAO AO DESTINO E O PASSO QUE, SE FALTAR, SILENCIA O PLAYER.
       anterior.connect(contexto.destination);
       return true;
@@ -96,8 +147,64 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
       try { fonte?.connect(contexto.destination); } catch { /* sem saida */ }
       fonte = null;
       filtros = [];
+      preampGain = null;
+      limiter = null;
+      lowpassFiltro = null;
+      panner8d = null;
+      ultimoNo = null;
       return false;
     }
+  }
+
+  function aplicarLowpass(ativoLowpass, valores) {
+    if (!ativoLowpass) {
+      if (lowpassFiltro && contexto) {
+        lowpassFiltro.frequency.value = 20000;
+        if (lowpassFiltro.Q) lowpassFiltro.Q.value = 0.707;
+      }
+      return;
+    }
+    if (!garantirCadeia()) return;
+    if (!lowpassFiltro && ultimoNo && contexto) {
+      lowpassFiltro = contexto.createBiquadFilter();
+      lowpassFiltro.type = 'lowpass';
+      try { ultimoNo.disconnect(contexto.destination); } catch { /* segue */ }
+      ultimoNo.connect(lowpassFiltro);
+      lowpassFiltro.connect(contexto.destination);
+    }
+    if (lowpassFiltro) {
+      lowpassFiltro.frequency.value = valores?.frequency ?? 900;
+      if (lowpassFiltro.Q) lowpassFiltro.Q.value = valores?.Q ?? 0.9;
+    }
+  }
+
+  function aplicarRotacao8d(ativo8d, valores) {
+    desligarLfo8d();
+    if (!ativo8d) return;
+    if (!garantirCadeia() || !panner8d || typeof contexto.createOscillator !== 'function' || typeof contexto.createGain !== 'function') return;
+    try {
+      lfo8d = contexto.createOscillator();
+      lfoGain8d = contexto.createGain();
+      lfo8d.type = 'sine';
+      lfo8d.frequency.value = valores?.rotationHz ?? 0.2;
+      lfoGain8d.gain.value = valores?.depth ?? 0.85;
+      lfo8d.connect(lfoGain8d);
+      lfoGain8d.connect(panner8d.pan);
+      lfo8d.start();
+    } catch {
+      desligarLfo8d();
+    }
+  }
+
+  function aplicarTimescale(speed, preservesPitch) {
+    if (!audio) return;
+    try {
+      if ('preservesPitch' in audio) audio.preservesPitch = preservesPitch;
+      if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = preservesPitch;
+      if ('mozPreservesPitch' in audio) audio.mozPreservesPitch = preservesPitch;
+      audio.defaultPlaybackRate = speed;
+      audio.playbackRate = speed;
+    } catch { /* elemento sintetico em teste */ }
   }
 
   return {
@@ -105,31 +212,19 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
     get motivo() { return falha; },
     get ligado() { return ligado; },
     get contexto() { return contexto; },
+    get efeitoAtivo() { return efeitoAtivo; },
 
     /** Aplica ganhos e estado. Devolve `true` quando a cadeia esta ativa. */
     aplicar(estado) {
       const ativo = estado?.ativo === true;
       const ganhos = normalizarGanhos(estado?.ganhos);
-
-      // =====================================================================
-      // SEM GANHO A APLICAR, A CADEIA NAO E MONTADA — esteja ligado ou nao
-      // =====================================================================
-      // A guarda anterior so cobria `!ativo`. Com `ativo: true` e ganhos
-      // zerados, ela montava a cadeia assim mesmo.
-      //
-      // **Montar a cadeia MUDA O CAMINHO DO AUDIO**: depois de
-      // `createMediaElementSource`, o som sai pela AudioContext, nao mais pelo
-      // elemento. Fazer isso sem ganho nenhum a aplicar e criar risco de
-      // silencio sem nenhuma contrapartida sonora.
-      //
-      // Dois testes pegaram: "EQ desligado com tudo em zero NAO cria
-      // AudioContext" e "estado invalido nao quebra nem liga nada" (com
-      // `ganhos: null`, que normaliza para zeros). Um estado que nao altera o
-      // som nao pode alterar o encanamento.
       const temGanho = ganhos.some((g) => g !== 0);
       if (!ativo || !temGanho) {
         ligado = false;
-        if (this.disponivel) for (const f of filtros) f.gain.value = 0;
+        if (this.disponivel) {
+          for (const f of filtros) f.gain.value = 0;
+          if (preampGain?.gain) preampGain.gain.value = 1;
+        }
         return false;
       }
 
@@ -138,8 +233,45 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
       filtros.forEach((f, i) => {
         f.gain.value = ganhos[i] ?? 0;
       });
+      if (preampGain?.gain) {
+        const hr = calcularHeadroomEQ(ganhos);
+        preampGain.gain.value = hr.preampLinear;
+      }
       ligado = true;
       return true;
+    },
+
+    /** Aplica um efeito de estudio validado (nightcore, vaporwave, oito_d, lowpass ou desligado). */
+    aplicarEfeitoDSP(nome = 'desligado', entrada = {}) {
+      const alvo = String(nome || 'desligado');
+      if (alvo === 'desligado' || alvo === 'off' || alvo === 'nenhum') {
+        efeitoAtivo = 'desligado';
+        desligarLfo8d();
+        aplicarLowpass(false);
+        aplicarTimescale(1, true);
+        return { ok: true, efeito: 'desligado', valores: {} };
+      }
+      const res = validarEfeitoDSP(alvo, entrada);
+      if (!res.ok && !res.tag) return { ok: false, efeito: efeitoAtivo, erros: res.erros };
+      efeitoAtivo = alvo;
+      desligarLfo8d();
+      aplicarLowpass(false);
+      if (res.tipo === 'timescale') {
+        aplicarTimescale(res.valores.speed, Boolean(res.valores.preservesPitch));
+      } else {
+        aplicarTimescale(1, true);
+        if (res.tipo === 'rotation') aplicarRotacao8d(true, res.valores);
+        else if (res.tipo === 'lowpass') aplicarLowpass(true, res.valores);
+      }
+      return { ok: res.ok, efeito: alvo, tag: res.tag, valores: res.valores };
+    },
+
+    /** Reaplica velocidade de timescale (nightcore/vaporwave) apos troca de faixa. */
+    reaplicarTimescaleSeAtivo() {
+      if (efeitoAtivo === 'nightcore' || efeitoAtivo === 'vaporwave') {
+        const res = validarEfeitoDSP(efeitoAtivo);
+        if (res.valores) aplicarTimescale(res.valores.speed, Boolean(res.valores.preservesPitch));
+      }
     },
 
     /** Ganho efetivo de uma banda, para teste e para leitura. */
@@ -151,6 +283,13 @@ export function criarCadeiaEQ(audio, criarContexto = () => new (globalThis.Audio
     desligar() {
       ligado = false;
       for (const f of filtros) f.gain.value = 0;
+      if (preampGain?.gain) preampGain.gain.value = 1;
+      desligarLfo8d();
+      aplicarLowpass(false);
+      if (efeitoAtivo === 'nightcore' || efeitoAtivo === 'vaporwave') {
+        aplicarTimescale(1, true);
+      }
+      efeitoAtivo = 'desligado';
     },
   };
 }

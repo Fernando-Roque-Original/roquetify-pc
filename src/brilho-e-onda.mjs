@@ -2,24 +2,16 @@
  * O BRILHO e a ONDA — os dois ultimos shaders do repo `swiftify`.
  *
  * ===========================================================================
- * ***ESTADO: SEM CONSUMIDOR EM PRODUCAO — *medido em 26/10/2026.***
+ * ***ESTADO: CONECTADO EM PRODUCAO — *medido em 05/12/2026.***
  * ===========================================================================
- * *Ninguem importa este modulo no app: *o `grep` por `brilho-e-onda` em
- * `src/`, `index.html` e `sw.js` **nao devolve uma unica linha** *— *so' os
- * testes (`test/o-brilho-e-a-onda.test.js`) o carregam.*
+ * *Consumido em `src/app.js` (`#player-gleam` no dock durante carregamento,
+ * `posicaoDoBrilho` e `brilhoEm`, respeitando `prefers-reduced-motion`) e
+ * incluido no pre-cache `SHELL` de `sw.js`.*
  *
- * ***E ele NAO e lixo:*** *a matematica esta' certa, testada e documentada.*
- * *E o brilho que atravessa uma linha *e* a onda do toque — *os dois prontos,
- * a espera de um sitio onde caibam.*
+ * *Decisao de 05/12/2026:* **ligado em producao** *na frente Wave 3 de motion
+ * e glassmorphism, com verificacao automatizada e Playwright em 4 viewports.*
  *
- * > ### ***"Nao o apagues por estar parado: *diz que esta' parado."***
- * >
- * > ### ***"E nao o ligues por estar pronto: *ligar isto MUDA o desenho."***
- *
- * *Decisao de 26/10/2026:* **fica, sem ser ligado.** *O plano desta frente e'
- * de **correcao** — *e ligar um efeito novo nao corrige nada, muda.*
- *
- * *E ele depende do [[sombra-suave]]* (o `suave`), *que tem o mesmo estado.*
+ * *E ele depende do [[sombra-suave]]* (o `suave`), *que passa a correr junto.*
  *
  * ===========================================================================
  * `gleam.frag` — o brilho que atravessa uma linha

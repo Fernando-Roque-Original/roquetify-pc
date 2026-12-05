@@ -30,8 +30,19 @@
 // atenuaria tambem tudo abaixo dele, que nao esta sendo processado. Com
 // prateleira, o extremo age sobre toda a faixa que sobra.
 
+import {
+  PRESETS_ESTUDIO,
+  EFEITOS_DSP,
+  calcularFatoresQ,
+  calcularHeadroomEQ,
+  validarEfeitoDSP,
+} from './equalizador-dsp.mjs';
+
 /** As 10 bandas, em Hz. Indice 0 = grave, indice 9 = agudo. */
 export const BANDAS = Object.freeze([31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]);
+
+/** Fatores Q ideais por largura de banda em oitavas (10 bandas ISO). */
+export const FATORES_Q_BANDAS = Object.freeze(calcularFatoresQ(BANDAS));
 
 /** Limite de ganho por banda, em dB. Simetrico e igual para todas. */
 export const GANHO_MINIMO = -12;
@@ -66,6 +77,37 @@ export const PRESETS = Object.freeze({
 
 /** Os nomes, na ordem em que a interface deve mostrar. */
 export const NOMES_DE_PRESET = Object.freeze(Object.keys(PRESETS));
+
+/**
+ * Curvas de estudio completas (15 curvas Nora/Vocard/spotifast + 3 curvas
+ * Pedraotify: `grave_pesado`, `rap_hiphop`, `voz_nitida`).
+ */
+export const PRESETS_ESTUDIO_COMPLETOS = Object.freeze({
+  ...PRESETS_ESTUDIO,
+  grave_pesado: Object.freeze([7.5, 6.5, 4.5, 2.0, -0.5, -1.0, 0.5, 1.5, 2.5, 2.0]),
+  rap_hiphop:   Object.freeze([6.0, 5.0, 2.5, 1.0, -1.5, -0.5, 1.5, 2.5, 3.5, 3.0]),
+  voz_nitida:   Object.freeze([-3.5, -2.5, -1.0, 1.5, 3.5, 4.5, 4.0, 2.5, 1.5, 0.5]),
+});
+
+/** Nomes dos presets estendidos de estudio. */
+export const NOMES_PRESETS_ESTUDIO = Object.freeze(Object.keys(PRESETS_ESTUDIO_COMPLETOS));
+
+export { PRESETS_ESTUDIO, EFEITOS_DSP, calcularFatoresQ, calcularHeadroomEQ, validarEfeitoDSP };
+
+function ehPresetConhecido(nome) {
+  return (
+    Object.prototype.hasOwnProperty.call(PRESETS, nome) ||
+    Object.prototype.hasOwnProperty.call(PRESETS_ESTUDIO_COMPLETOS, nome)
+  );
+}
+
+function curvaDoPreset(nome) {
+  if (Object.prototype.hasOwnProperty.call(PRESETS, nome)) return PRESETS[nome];
+  if (Object.prototype.hasOwnProperty.call(PRESETS_ESTUDIO_COMPLETOS, nome)) {
+    return PRESETS_ESTUDIO_COMPLETOS[nome];
+  }
+  return PRESETS.plano;
+}
 
 /** Arredonda para 1 casa: 0,5 dB e o passo que a interface usa. */
 function arredondar(valor) {
@@ -121,10 +163,10 @@ export function carregarEQ(storage) {
   try { dados = JSON.parse(bruto); } catch { return padrao; }
   if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return padrao;
 
-  const preset = Object.prototype.hasOwnProperty.call(PRESETS, dados.preset) ? dados.preset : 'plano';
+  const preset = ehPresetConhecido(dados.preset) ? dados.preset : 'plano';
   // `ganhos` guardados vencem o preset: o usuario pode ter ajustado uma banda
   // depois de escolher "rock", e perder esse ajuste ao reabrir seria errado.
-  const ganhos = Array.isArray(dados.ganhos) ? normalizarGanhos(dados.ganhos) : [...PRESETS[preset]];
+  const ganhos = Array.isArray(dados.ganhos) ? normalizarGanhos(dados.ganhos) : [...curvaDoPreset(preset)];
   return { preset, ganhos, ativo: dados.ativo === true };
 }
 
@@ -132,17 +174,21 @@ export function carregarEQ(storage) {
 export function salvarEQ(storage, estado) {
   if (!storage) return false;
   const limpo = {
-    preset: Object.prototype.hasOwnProperty.call(PRESETS, estado?.preset) ? estado.preset : 'plano',
+    preset: ehPresetConhecido(estado?.preset) ? estado.preset : 'plano',
     ganhos: normalizarGanhos(estado?.ganhos),
     ativo: estado?.ativo === true,
   };
   try { storage.setItem(CHAVE_EQ, JSON.stringify(limpo)); return true; } catch { return false; }
 }
 
-/** Os ganhos de um preset nomeado, ou os do `plano` se o nome nao existir. */
+/** Os ganhos de um preset nomeado (classico ou estudio), ou `plano` se nao existir. */
+export function obterGanhosDoPreset(nome) {
+  return [...curvaDoPreset(nome)];
+}
+
+/** Alias historico para `obterGanhosDoPreset`. */
 export function ganhosDoPreset(nome) {
-  const p = Object.prototype.hasOwnProperty.call(PRESETS, nome) ? PRESETS[nome] : PRESETS.plano;
-  return [...p];
+  return obterGanhosDoPreset(nome);
 }
 
 /**

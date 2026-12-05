@@ -2,23 +2,14 @@
  * A SOMBRA SUAVE — o SDF do retangulo arredondado, e a queda ao quadrado.
  *
  * ===========================================================================
- * ***ESTADO: SEM CONSUMIDOR EM PRODUCAO — *medido em 26/10/2026.***
+ * ***ESTADO: CONECTADO EM PRODUCAO — *medido em 05/12/2026.***
  * ===========================================================================
- * *Ninguem importa este modulo no app: *o `grep` por `sombra-suave` em `src/`,
- * `index.html` e `sw.js` **nao devolve uma unica linha** *— *so' os testes
- * (`test/a-sombra-suave.test.js`) o carregam.*
+ * *Consumido transitivamente por `src/app.js` via `src/brilho-e-onda.mjs`
+ * (`suave` usado na barra de brilho `#player-gleam` durante carregamento) e
+ * incluido no pre-cache `SHELL` de `sw.js`.*
  *
- * ***E ele NAO e lixo:*** *a matematica esta' certa, testada e documentada.*
- * *E trabalho bom a espera de consumidor — *provavelmente a sombra dos cartoes
- * ou do painel.*
- *
- * > ### ***"Nao o apagues por estar parado: *diz que esta' parado."***
- * >
- * > ### ***"E nao o ligues por estar pronto: *ligar isto MUDA o desenho."***
- *
- * *Decisao de 26/10/2026:* **fica, sem ser ligado.** *O plano desta frente e'
- * de **correcao** — *e ligar um efeito novo nao corrige nada, muda.* *Ligar
- * isto e' uma frente propria, com medicao visual propria.*
+ * *Decisao de 05/12/2026:* **ligado em producao** *junto com `brilho-e-onda.mjs`
+ * na frente Wave 3 de motion e glassmorphism, com verificacao automatizada.*
  *
  * ===========================================================================
  * DE ONDE VEM: `shaders/soft_shadow.frag`, do repo `swiftify`

@@ -60,6 +60,7 @@ export function createOfflineAudioStore({ caches = globalThis.caches, fetch = gl
     catch { return null; }
   }
   async function find(track) {
+    if (!track || typeof track !== 'object') return null;
     const cache = await open();
     if (track.id || track.videoId || String(track.streamUrl).startsWith('ytmusic:')) {
       const url = urlFor(offlineAudioKey(track));
@@ -131,9 +132,12 @@ export function createOfflineAudioStore({ caches = globalThis.caches, fetch = gl
       return blob.size === saved.offlineBytes ? { track: saved, blob } : null;
     },
     remove: async (track) => {
+      if (!track || typeof track !== 'object') return false;
       // Serialize with an already running save: a late network response must not
       // silently resurrect a download the user just removed.
-      const saving = pending.get(offlineAudioKey(track));
+      let key = '';
+      try { key = offlineAudioKey(track); } catch { return false; }
+      const saving = pending.get(key);
       if (saving) { try { await saving; } catch { /* Existing cached data may still be removable. */ } }
       const found = await find(track);
       return found ? (await open()).delete(found.url) : false;

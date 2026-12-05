@@ -48,6 +48,10 @@
 
   .desktop-shell {
     position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: 0;
     padding: 0;
     margin: 0;
@@ -137,6 +141,10 @@
      ========================================================================= */
   .sidebar {
     position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: auto 0 0 0;
     height: 54px;
     padding: 0;
@@ -207,9 +215,7 @@
 
      *Um `.player-dock` simples perde, e o player fica com **174 px** em vez de 56.*
      *Logo o seletor repete a forma dele — *e o `!important` em tudo.* */
-  body:not(.is-mini-player) .player-dock,
-  body.is-mini-player .player-dock,
-  .player-dock {
+  body:not(.is-mini-player) .player-dock {
     position: fixed !important;
     left: 8px !important;
     right: 8px !important;
@@ -236,7 +242,7 @@
   }
 
   /* *A zona esquerda: capa 40 dp + texto. Ocupa o que sobra.* */
-  .player-dock .now-playing {
+  body:not(.is-mini-player) .player-dock .now-playing {
     grid-column: 1 !important;
     grid-row: 1 !important;
     display: flex !important;
@@ -249,7 +255,7 @@
     overflow: hidden !important;
   }
 
-  .player-dock .now-playing img {
+  body:not(.is-mini-player) .player-dock .now-playing img {
     flex: 0 0 40px !important;
     width: 40px !important;
     height: 40px !important;
@@ -259,7 +265,7 @@
     display: block !important;
   }
 
-  .player-dock .now-playing .player-copy {
+  body:not(.is-mini-player) .player-dock .now-playing .player-copy {
     flex: 1 1 0 !important;
     min-width: 0 !important;
     width: auto !important;
@@ -271,8 +277,8 @@
     overflow: hidden !important;
   }
 
-  .player-dock .now-playing .player-copy strong,
-  .player-dock .now-playing .player-copy span {
+  body:not(.is-mini-player) .player-dock .now-playing .player-copy strong,
+  body:not(.is-mini-player) .player-dock .now-playing .player-copy span {
     display: block !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
@@ -281,11 +287,11 @@
     max-width: 100% !important;
   }
 
-  .player-dock .now-playing .player-copy strong { font-size: .85rem; }
-  .player-dock .now-playing .player-copy span   { font-size: .7rem; opacity: .65; }
+  body:not(.is-mini-player) .player-dock .now-playing .player-copy strong { font-size: .85rem; }
+  body:not(.is-mini-player) .player-dock .now-playing .player-copy span   { font-size: .7rem; opacity: .65; }
 
   /* *A zona direita: 4 controlos. Tamanho fixo, nunca `auto`.* */
-  .player-dock .transport {
+  body:not(.is-mini-player) .player-dock .transport {
     grid-column: 2 !important;
     grid-row: 1 !important;
     display: flex !important;
@@ -301,7 +307,7 @@
     overflow: visible !important;
   }
 
-  .player-dock .transport-buttons {
+  body:not(.is-mini-player) .player-dock .transport-buttons {
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
@@ -311,9 +317,9 @@
   }
 
   /* *Os controlos do mini-player: Gostei, Anterior, Play, Proximo.* */
-  .player-dock #player-favorite,
-  .player-dock #player-previous,
-  .player-dock #player-next {
+  body:not(.is-mini-player) .player-dock #player-favorite,
+  body:not(.is-mini-player) .player-dock #player-previous,
+  body:not(.is-mini-player) .player-dock #player-next {
     display: grid !important;
     place-items: center !important;
     flex: 0 0 34px !important;
@@ -326,7 +332,7 @@
     border-radius: 999px !important;
   }
 
-  .player-dock #player-toggle {
+  body:not(.is-mini-player) .player-dock #player-toggle {
     display: grid !important;
     place-items: center !important;
     flex: 0 0 40px !important;
@@ -341,16 +347,16 @@
     color: #000 !important;
   }
 
-  .player-dock #player-favorite svg,
-  .player-dock #player-previous svg,
-  .player-dock #player-next svg {
+  body:not(.is-mini-player) .player-dock #player-favorite svg,
+  body:not(.is-mini-player) .player-dock #player-previous svg,
+  body:not(.is-mini-player) .player-dock #player-next svg {
     width: 19px !important;
     height: 19px !important;
     max-width: 19px !important;
     max-height: 19px !important;
   }
 
-  .player-dock #player-toggle svg {
+  body:not(.is-mini-player) .player-dock #player-toggle svg {
     width: 20px !important;
     height: 20px !important;
   }
@@ -363,36 +369,36 @@
      *`.now-playing` com 114 px e o texto com 24.*
 
      *O Spotify NAO mostra a barra no mini-player — *mostra-a na vitrine.* */
-  .player-dock .transport .timeline,
-  .player-dock .timeline,
-  .player-dock .transport > .timeline,
-  .player-dock .transport .player-seek,
-  .player-dock .transport .seek {
+  body:not(.is-mini-player) .player-dock .transport .timeline,
+  body:not(.is-mini-player) .player-dock .timeline,
+  body:not(.is-mini-player) .player-dock .transport > .timeline,
+  body:not(.is-mini-player) .player-dock .transport .player-seek,
+  body:not(.is-mini-player) .player-dock .transport .seek {
     display: none !important;
   }
 
   /* *As ferramentas vivem na vitrine, nao aqui.*
      *O Spotify tambem nao as mostra no mini-player.* */
-  .player-dock .player-tools,
-  .player-dock .tools-panel,
-  .player-dock #player-shuffle,
-  .player-dock #player-repeat,
-  .player-dock #player-download,
-  .player-dock #player-add-playlist,
-  .player-dock #mini-player-toggle,
-  .player-dock #lyrics-toggle,
-  .player-dock #tools-toggle,
-  .player-dock #queue-toggle,
-  .player-dock #eq-toggle,
-  .player-dock #disco-toggle,
-  .player-dock #vitrine-toggle,
-  .player-dock .player-volume,
-  .player-dock input[type="range"],
-  .player-dock .player-time,
-  .player-dock .time,
-  .player-dock output,
-  .player-dock .progress,
-  .player-dock .player-progress {
+  body:not(.is-mini-player) .player-dock .player-tools,
+  body:not(.is-mini-player) .player-dock .tools-panel,
+  body:not(.is-mini-player) .player-dock #player-shuffle,
+  body:not(.is-mini-player) .player-dock #player-repeat,
+  body:not(.is-mini-player) .player-dock #player-download,
+  body:not(.is-mini-player) .player-dock #player-add-playlist,
+  body:not(.is-mini-player) .player-dock #mini-player-toggle,
+  body:not(.is-mini-player) .player-dock #lyrics-toggle,
+  body:not(.is-mini-player) .player-dock #tools-toggle,
+  body:not(.is-mini-player) .player-dock #queue-toggle,
+  body:not(.is-mini-player) .player-dock #eq-toggle,
+  body:not(.is-mini-player) .player-dock #disco-toggle,
+  body:not(.is-mini-player) .player-dock #vitrine-toggle,
+  body:not(.is-mini-player) .player-dock .player-volume,
+  body:not(.is-mini-player) .player-dock input[type="range"],
+  body:not(.is-mini-player) .player-dock .player-time,
+  body:not(.is-mini-player) .player-dock .time,
+  body:not(.is-mini-player) .player-dock output,
+  body:not(.is-mini-player) .player-dock .progress,
+  body:not(.is-mini-player) .player-dock .player-progress {
     display: none;
   }
 
@@ -429,6 +435,10 @@
      ========================================================================= */
   .vitrine {
     position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: 0;
     z-index: 300;
     display: flex;
@@ -559,6 +569,10 @@
   .vitrine .vitrine-disco > .vitrine-visualizador,
   .vitrine .vitrine-visualizador {
     position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: 0;
     width: 100%;
     height: 100%;
@@ -763,6 +777,10 @@
 
   .cover > img {
     position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: 0;
     width: 100%;
     height: 100%;
@@ -1104,6 +1122,8 @@
   }
 
   dialog button {
+    appearance: none;
+    -webkit-appearance: none;
     min-height: 44px;
     border-radius: 999px;
   }
@@ -1655,6 +1675,10 @@
 
   .home-hero-copy {
     position: absolute;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
     inset: auto 0 0 0;
     padding: 10px 14px 12px;
     background: linear-gradient(to top, rgba(0, 0, 0, .82), rgba(0, 0, 0, 0));
@@ -1800,6 +1824,10 @@
   .vitrine .vitrine-capa-aro {
     display: block !important;
     position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     width: 100% !important;
     height: 100% !important;
@@ -1814,6 +1842,10 @@
   .vitrine .vitrine-capa img,
   .vitrine #vitrine-capa {
     position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     width: 100% !important;
     height: 100% !important;
@@ -1843,6 +1875,10 @@
   .vitrine .vitrine-disco > .vitrine-visualizador,
   .vitrine .vitrine-visualizador {
     position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     width: 100% !important;
     height: 100% !important;
@@ -2428,11 +2464,16 @@
      ------------------------------------------------------------------------- */
   #playlist-import-dialog {
     position: fixed !important;
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: auto 0 0 0 !important;
     width: 100% !important;
     max-width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
+    max-height: 88vh !important;
     max-height: 88dvh !important;
     margin: 0 !important;
     padding: 16px 14px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
@@ -3021,6 +3062,10 @@
   /* *As duas camadas empilham-se no mesmo ponto.* */
   .lyrics-line > .lyrics-karaoke {
     position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     display: block !important;
   }
@@ -3161,6 +3206,10 @@
   .result-card .qol-mais::before {
     content: "";
     position: absolute;
+    top: -6px;
+    right: -6px;
+    bottom: -6px;
+    left: -6px;
     inset: -6px;
     border-radius: 50%;
   }
@@ -3306,7 +3355,14 @@
      *Sao um `h1` e um `<button>` sem um `flex` a alinha-los pelo centro.*
      ------------------------------------------------------------------------- */
   .home-saudacao,
-  .home-topo,
+  .home-topo {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    min-height: 44px !important;
+  }
+
   header:has(> .home-saudacao-titulo) {
     display: flex !important;
     align-items: center !important;
@@ -3821,6 +3877,10 @@
   #playlist-tracks .library-row button::after {
     content: "";
     position: absolute;
+    top: -6px;
+    right: -4px;
+    bottom: -6px;
+    left: -4px;
     inset: -6px -4px;
   }
 
@@ -4050,6 +4110,7 @@
      ========================================================================= */
   dialog[open] {
     scroll-padding-bottom: calc(340px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100vh - 24px) !important;
     max-height: calc(100dvh - 24px) !important;
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent 100%);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent 100%);
@@ -4126,6 +4187,10 @@
   .home-hero::after {
     content: "" !important;
     position: absolute !important;
+    top: auto !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: auto 0 0 0 !important;
     height: 78% !important;
     z-index: 1 !important;
@@ -4168,6 +4233,10 @@
      ========================================================================= */
   .vitrine-fundo {
     position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     padding: 0 !important;
   }
@@ -4204,6 +4273,10 @@
   .vitrine #vtr-visual-painel::before {
     content: "" !important;
     position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
     inset: 0 !important;
     margin: auto !important;
     display: block !important;
@@ -4220,7 +4293,7 @@
     mask-repeat: no-repeat !important;
   }
 
-  .vitrine .vitrine-capa-area {
+  .vitrine:not([data-estudio="aberto"]) .vitrine-capa-area {
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
@@ -4233,7 +4306,7 @@
     margin: 0 auto !important;
   }
 
-  .vitrine .vitrine-disco {
+  .vitrine:not([data-estudio="aberto"]):not([data-vitrine-cena="vinil"]) .vitrine-disco {
     position: relative !important;
     width: 220px !important;
     min-width: 220px !important;
@@ -4250,6 +4323,10 @@
   .vitrine .vitrine-capa-aro {
     position: relative !important;
     z-index: 1 !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
     inset: auto !important;
     width: 220px !important;
     min-width: 220px !important;
@@ -4267,6 +4344,10 @@
   .vitrine .vitrine-capa-aro > #vitrine-capa,
   .vitrine #vitrine-capa {
     position: static !important;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
     inset: auto !important;
     width: 220px !important;
     min-width: 220px !important;
@@ -4452,5 +4533,438 @@
       transform: none !important;
       transition: none !important;
     }
+  }
+
+  /* =========================================================================
+     45. BOTOES DE CABECALHO DE FILA E GAVETAS — Obsidian Acoustic Console
+     ========================================================================= */
+  #queue-clear,
+  #queue-close,
+  .panel-actions button {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: inherit !important;
+    border-radius: 10px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+  }
+
+  #queue-clear svg,
+  #queue-close svg,
+  .panel-actions button svg {
+    width: 18px !important;
+    height: 18px !important;
+    display: block !important;
+  }
+
+  /* =========================================================================
+     46. v5.1.0 — CARROSSEL SEM SETAS E CINEMA LYRICS CENTRADAS NO TOQUE
+     ========================================================================= */
+  .carrossel-seta,
+  .carrossel-nav {
+    display: none !important;
+  }
+
+  .home-carrossel-faixa,
+  .artistas-similares-faixa {
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+
+  .home-carrossel-faixa::-webkit-scrollbar,
+  .artistas-similares-faixa::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+    display: none !important;
+  }
+
+  .vitrine .vitrine-letra .lyrics-line,
+  .vitrine .vitrine-letra .lyrics-line.is-active {
+    transform-origin: center center;
+  }
+
+  /* =========================================================================
+     47. ONDA 4 — PALETA CTRL+K, LOOP A-B, SMART PLAYLISTS, KARAOKE LRC,
+         BLOQUEADOS & RETROSPECTIVA SONORA (WebView 72+, rgba puro)
+     ========================================================================= */
+
+  /* 47.1 Botao da paleta na topbar (>= 44px de toque, sem kbd no mobile) */
+  body .topbar #extension-actions > #command-palette-toggle,
+  .topbar #command-palette-toggle,
+  .topbar .topbar-actions > #command-palette-toggle,
+  .topbar .extension-actions > #command-palette-toggle,
+  #command-palette-toggle {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 0 12px !important;
+    margin: 0 !important;
+    border-radius: 999px !important;
+    font-size: 0.78rem !important;
+    line-height: 1 !important;
+    box-sizing: border-box !important;
+  }
+
+  @media (max-width: 640px) {
+    #command-palette-toggle kbd {
+      display: none !important;
+    }
+  }
+
+  @media (max-width: 480px) {
+    body .topbar #extension-actions > #command-palette-toggle,
+    .topbar #command-palette-toggle,
+    #command-palette-toggle {
+      width: 44px !important;
+      padding: 0 !important;
+    }
+
+    body .topbar #extension-actions > #command-palette-toggle > span {
+      display: none !important;
+    }
+  }
+
+  /* 47.2 Dialogo da Paleta de Comandos (anula mascara/scroll genericos de dialog) */
+  dialog#command-palette,
+  dialog#command-palette[open],
+  dialog#command-palette.command-palette-dialog,
+  dialog#command-palette.command-palette-dialog[open] {
+    width: calc(100vw - 16px) !important;
+    max-width: calc(100vw - 16px) !important;
+    margin: calc(10px + env(safe-area-inset-top, 0px)) auto auto !important;
+    padding: 0 !important;
+    max-height: calc(100vh - 28px) !important;
+    max-height: calc(100dvh - 28px) !important;
+    overflow: hidden !important;
+    border-radius: 16px !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    scroll-padding-bottom: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  dialog#command-palette .paleta-topo {
+    padding: 10px 10px !important;
+    gap: 8px !important;
+  }
+
+  dialog#command-palette .paleta-busca {
+    min-height: 44px !important;
+    height: 44px !important;
+    font-size: 16px !important;
+    scroll-margin-bottom: 0 !important;
+  }
+
+  dialog#command-palette .paleta-esc {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    margin-top: 0 !important;
+    padding: 0 10px !important;
+    border-radius: 10px !important;
+  }
+
+  dialog#command-palette .paleta-lista {
+    max-height: 54vh !important;
+    max-height: 54dvh !important;
+    padding: 6px !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+  }
+
+  dialog#command-palette .paleta-lista::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+    display: none !important;
+  }
+
+  dialog#command-palette .paleta-item {
+    min-height: 48px !important;
+    margin-top: 0 !important;
+    padding: 8px 10px !important;
+    border-radius: 10px !important;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  dialog#command-palette .paleta-rodape {
+    padding: 8px 12px !important;
+    font-size: 0.70rem !important;
+  }
+
+  @media (max-width: 640px) {
+    dialog#command-palette .paleta-atalho {
+      display: none !important;
+    }
+  }
+
+  /* 47.3 Loop A-B & Skip de Silencio no painel de ferramentas */
+  .ab-loop-bloco {
+    padding: 10px 4px 6px !important;
+  }
+
+  .ab-loop-btn {
+    min-height: 44px !important;
+    padding: 0 12px !important;
+    font-size: 0.78rem !important;
+  }
+
+  .ab-loop-status {
+    min-height: 28px !important;
+    font-size: 0.74rem !important;
+  }
+
+  .skip-silencio-linha {
+    min-height: 48px !important;
+  }
+
+  button#skip-silence-toggle {
+    min-height: 44px !important;
+    padding: 0 14px !important;
+  }
+
+  /* 47.4 Playlists Inteligentes (2 col <= 760px, 1 col <= 480px, sem overflow) */
+  .smart-playlists-secao {
+    margin: 10px 0 20px !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .smart-playlists-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  @media (max-width: 480px) {
+    .smart-playlists-grid {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+  }
+
+  .smart-playlist-card {
+    padding: 13px 12px !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .smart-card-acoes button {
+    min-height: 44px !important;
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    padding: 0 10px !important;
+    font-size: 0.78rem !important;
+  }
+
+  /* 47.5 Karaoke Enhanced LRC & Botao Copiar Letra */
+  #lyrics-copy {
+    min-height: 44px !important;
+    padding: 0 12px !important;
+    font-size: 0.78rem !important;
+  }
+
+  .lyrics-line.is-active {
+    padding: 8px 12px !important;
+    border-radius: 12px !important;
+  }
+
+  .lyrics-interludio {
+    margin: 10px auto 14px !important;
+    font-size: 0.88rem !important;
+  }
+
+  /* 47.6 Lista de Bloqueados em #source-dialog */
+  .bloqueados-secao {
+    padding: 12px !important;
+    margin-top: 12px !important;
+  }
+
+  .bloqueado-chip {
+    min-height: 40px !important;
+    padding: 2px 4px 2px 12px !important;
+    max-width: 100% !important;
+  }
+
+  .bloqueado-chip > span,
+  .bloqueado-chip-texto {
+    max-width: calc(100vw - 140px) !important;
+  }
+
+  dialog .bloqueado-chip button,
+  dialog .bloqueado-chip-remover {
+    position: relative !important;
+    width: 36px !important;
+    min-width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin-top: 0 !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+  }
+
+  dialog .bloqueado-chip button::after,
+  dialog .bloqueado-chip-remover::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    bottom: -4px;
+    left: -4px;
+    inset: -4px;
+    border-radius: 999px;
+  }
+
+  /* 47.7 Retrospectiva Sonora em #mais-ouvidos (2 colunas no mobile) */
+  #mais-ouvidos {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: 76vh !important;
+    max-height: 76dvh !important;
+    padding: 12px 12px 14px !important;
+    box-sizing: border-box !important;
+  }
+
+  .stats-resumo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .stats-cartao {
+    padding: 10px 11px !important;
+  }
+
+  .stats-cartao-valor {
+    font-size: 1.12rem !important;
+  }
+
+  .stats-barras-bloco {
+    padding: 11px 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #command-palette-toggle,
+    dialog#command-palette[open],
+    .paleta-busca,
+    .paleta-esc,
+    .paleta-item,
+    .ab-loop-btn,
+    .skip-silencio-linha,
+    button#skip-silence-toggle,
+    .smart-playlist-card,
+    .smart-card-acoes button,
+    .lyrics-word,
+    .lyrics-interludio,
+    #lyrics-copy,
+    .bloqueado-chip,
+    .bloqueado-chip button,
+    .stats-cartao,
+    .stats-barra-preenchimento,
+    .audio-hud-badge,
+    #vtr-cena-toggle {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+
+  /* 47.8 Onda 4 Visual no Mobile (sem color-mix, alvo de toque >= 44px) */
+  .paleta-cabecalho {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+
+  .audio-hud-badge {
+    max-width: 110px !important;
+    min-height: 30px !important;
+    font-size: 0.68rem !important;
+    padding: 0 8px !important;
+  }
+
+  #vtr-cena-toggle {
+    min-height: 36px !important;
+    padding: 0 10px !important;
+    font-size: 0.72rem !important;
+  }
+
+  #vitrine[data-vitrine-cena="cinema"]:not([data-estudio="aberto"]) .vitrine-corpo {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  #vitrine[data-vitrine-cena="vinil"]:not([data-estudio="aberto"]) .vitrine-disco {
+    width: min(290px, 68vw) !important;
+    height: min(290px, 68vw) !important;
+    max-width: min(290px, 68vw) !important;
+    max-height: min(290px, 68vw) !important;
+  }
+
+  .timeline-preview-tempo {
+    display: none !important;
+  }
+
+  .history-actions {
+    gap: 10px !important;
+    align-items: center !important;
+  }
+
+  #history-view .history-actions > .extension-actions,
+  #history-view .history-actions > .extension-actions > #mais-ouvidos-open {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 44px !important;
+  }
+
+  #history-view .history-actions > .extension-actions > #mais-ouvidos-open {
+    padding: 0 14px !important;
+  }
+
+  /* 47.9 Onda 5 Mobile (zero color-mix, alvos >= 44px) */
+  #vtr-estudio-toggle {
+    min-height: 36px !important;
+    padding: 0 11px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .vtr-estudio-card {
+    width: 100% !important;
+    max-height: 54vh !important;
+    overflow-y: auto !important;
+  }
+
+  .vtr-eq-bands {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 8px 4px !important;
+  }
+
+  .vtr-eq-slider {
+    height: 62px !important;
+  }
+
+  .vitrine-volume-linha {
+    width: min(280px, 86vw) !important;
+  }
+
+  .youtube-channel-row {
+    flex-direction: column !important;
   }
 }

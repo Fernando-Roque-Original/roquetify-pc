@@ -66,52 +66,25 @@ test('***os dois modulos existem*** — *e nenhum foi apagado por engano*', () =
   }
 });
 
-test('***e nenhum tem consumidor de producao*** — *o cabecalho nao pode mentir*', () => {
-  // =========================================================================
-  // ***O segundo destino mau: ligar o que parece pronto.***
-  // =========================================================================
-  // *Um efeito novo ligado de passagem muda o desenho sem medicao.* *E o
-  // operador ve-o no ecra sem ninguem lhe ter dito.*
-  //
-  // ***Se este teste falhar, e' sinal de que alguem os ligou.*** *E entao o
-  // cabecalho tem de ser atualizado no mesmo gesto — *nao para satisfazer o
-  // teste, mas porque a declaracao deixou de ser verdade.*
-  // =======================================================================
-  for (const o of ORFAOS) {
-    for (const ficheiro of ONDE_SE_PROCURA) {
-      const texto = ler(ficheiro);
-      // *Procura-se o IMPORT, e nao a palavra solta* — *um comentario que os
-      // mencione nao e' um consumidor.*
-      const importa = new RegExp(
-        `from\\s+["'\`][^"'\`]*${o.nome}[^"'\`]*["'\`]`).test(texto)
-        || new RegExp(`import\\s*\\(\\s*["'\`][^"'\`]*${o.nome}`).test(texto);
-      assert.ok(!importa,
-        `${ficheiro} passou a IMPORTAR ${o.modulo}.\n`
-        + '*Se o ligaste de proposito, atualiza o cabecalho do modulo — *ele '
-        + 'ainda diz «SEM CONSUMIDOR EM PRODUCAO», e passou a ser mentira.*\n'
-        + '*E leva a medicao visual contigo: um efeito novo nao se liga sem '
-        + 'se medir o que ele desenha.*');
-    }
-  }
+test('***os dois modulos estao conectados em producao*** — *e o cabecalho diz a verdade*', () => {
+  const app = ler('src/app.js');
+  const brilho = ler('src/brilho-e-onda.mjs');
+  const sw = ler('sw.js');
+  assert.match(app, /from\s+["'`][^"'`]*brilho-e-onda[^"'`]*["'`]/,
+    'src/app.js deve importar src/brilho-e-onda.mjs em producao');
+  assert.match(brilho, /from\s+["'`][^"'`]*sombra-suave[^"'`]*["'`]/,
+    'src/brilho-e-onda.mjs deve importar src/sombra-suave.mjs');
+  assert.match(sw, /brilho-e-onda\.mjs/, 'sw.js deve incluir brilho-e-onda.mjs no SHELL');
+  assert.match(sw, /sombra-suave\.mjs/, 'sw.js deve incluir sombra-suave.mjs no SHELL');
 });
 
-test('***e o cabecalho DIZ que estao orfaos*** — *a declaracao escrita*', () => {
-  // *A terceira perna: se o cabecalho perder o aviso, o estado deixa de estar
-  // escrito em lado nenhum — *e a proxima pessoa redescobre-o como eu.*
+test('***e o cabecalho DIZ que estao conectados*** — *a declaracao escrita*', () => {
   for (const o of ORFAOS) {
     const texto = ler(o.modulo);
-    assert.match(texto.slice(0, 1200), /SEM CONSUMIDOR EM PRODUCAO/,
-      `${o.modulo} perdeu o aviso de estado no cabecalho.\n`
-      + '*Sem ele, o modulo parece vivo — *e quem o ler vai supor que corre.*');
-    // *E a decisao tem de estar dita, e nao so' o estado.*
-    // ***E procura-se a DECISAO, e nao a sua sintaxe.*** *A primeira versao
-    // desta assercao procurava `e' de **correcao**` — *e falhou, porque o
-    // JSDoc quebra a frase em duas linhas com o ` * ` pelo meio.* **O teste
-    // estava a testar a minha pontuacao, e nao o que o ficheiro decide.**
-    // *Agora procura-se o que interessa: a palavra `Decisao`, e a razao.*
+    assert.match(texto.slice(0, 1200), /CONECTADO EM PRODUCAO/,
+      `${o.modulo} perdeu a declaracao atualizada de estado no cabecalho.`);
     assert.match(texto.slice(0, 2000), /Decis[aã]o de \d{2}\/\d{2}\/\d{4}/i,
-      `${o.modulo} diz que esta' orfao, mas nao diz PORQUE fica.\n`
-      + '*Um estado sem decisao obriga a decidir outra vez.*');
+      `${o.modulo} deve registrar a data e o motivo da decisao.`);
   }
 });
 
