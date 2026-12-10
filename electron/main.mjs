@@ -2,6 +2,7 @@
 import * as electronMod from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { startRoquetifyServer } from "../server.mjs";
@@ -62,6 +63,68 @@ function caminhoDoFfmpeg() {
     try { if (existsSync(c)) return c; } catch { /* segue */ }
   }
   return null;
+}
+
+function caminhoDoDwm() {
+  const empacotado = process.resourcesPath
+    ? join(process.resourcesPath, "app.asar.unpacked", "bin", "roquetify-dwm.exe")
+    : null;
+  const desenvolvimento = join(here, "..", "bin", "roquetify-dwm.exe");
+  const candidatos = [empacotado, desenvolvimento].filter(Boolean);
+  for (const c of candidatos) {
+    try { if (existsSync(c)) return c; } catch { /* segue */ }
+  }
+  return null;
+}
+
+const estadoDwmPorJanela = new WeakMap();
+const estadoAntesDaTelaCheia = new WeakMap();
+const telaCheiaTimers = new WeakMap();
+const DWM_BORDA_ARREDONDADA = 0x00322A28;
+const DWM_BORDA_NENHUMA = 0xFFFFFFFE;
+
+function estaEmTelaCheia(window) {
+  if (!window || window.isDestroyed?.()) return false;
+  return Boolean(window.isFullScreen?.() || estadoAntesDaTelaCheia.get(window)?.ativa === true);
+}
+
+function obterDisplayBoundsDaJanela(window) {
+  try {
+    const b = window.getBounds?.();
+    if (b && typeof screen?.getDisplayMatching === "function") {
+      const d = screen.getDisplayMatching(b);
+      if (d?.bounds) return d.bounds;
+    }
+    const p = screen?.getPrimaryDisplay?.();
+    if (p?.bounds) return p.bounds;
+  } catch { /* fallback */ }
+  return { x: 0, y: 0, width: WORKAREA_FALLBACK.width, height: WORKAREA_FALLBACK.height };
+}
+
+function aplicarCantosDwm(window, { forcar = false } = {}) {
+  if (process.platform !== "win32") return;
+  if (!window || window.isDestroyed?.()) return;
+  if (typeof window.getNativeWindowHandle !== "function") return;
+  const dwmExe = caminhoDoDwm();
+  if (!dwmExe) return;
+  try {
+    const buf = window.getNativeWindowHandle();
+    if (!buf || buf.length < 4) return;
+    const hwnd = buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0));
+    if (!hwnd) return;
+    const arredondar = !window.isMaximized?.() && !estaEmTelaCheia(window);
+    const chave = arredondar ? "round" : "flat";
+    if (!forcar && estadoDwmPorJanela.get(window) === chave) return;
+    estadoDwmPorJanela.set(window, chave);
+    const args = [
+      hwnd.toString(10),
+      arredondar ? "2" : "1",
+      String(arredondar ? DWM_BORDA_ARREDONDADA : DWM_BORDA_NENHUMA),
+    ];
+    execFile(dwmExe, args, { windowsHide: true, timeout: 2500 }, () => {});
+  } catch {
+    // Sistemas sem suporte ao atributo DWM ignoram graciosamente.
+  }
 }
 let appServer;
 let bloqueioEnergiaId = null;
@@ -157,7 +220,7 @@ function sairDoApp() {
 function montarEstadoDaJanela(window) {
   return {
     maximizada: window.isMaximized(),
-    telaCheia: window.isFullScreen(),
+    telaCheia: estaEmTelaCheia(window),
     sempreNoTopo: window.isAlwaysOnTop(),
     semMoldura: SEM_MOLDURA,
     minimizarParaBandeja: prefsNativas.minimizarParaBandeja === true,
@@ -865,10 +928,68 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
   }
   if (acao === "fechar") { window.close(); return { ok: true }; }
   if (acao === "tela-cheia") {
-    const proximo = typeof valor === "boolean" ? valor : !window.isFullScreen();
-    window.setFullScreen(proximo);
-    emitirEstadoDaJanela(window);
-    return { ok: true, telaCheia: window.isFullScreen() };
+    const timerAnteriorFs = telaCheiaTimers.get(window);
+    if (timerAnteriorFs) {
+      clearTimeout(timerAnteriorFs);
+      telaCheiaTimers.delete(window);
+    }
+    const atual = estaEmTelaCheia(window);
+    const proximo = typeof valor === "boolean" ? valor : !atual;
+    if (proximo) {
+      if (!estadoAntesDaTelaCheia.get(window)?.ativa) {
+        const estavaMaximizada = window.isMaximized();
+        const eraMini = miniPlayerAtivo.get(window) === true;
+        const boundsAntes = estavaMaximizada
+          ? (normalBounds.get(window) ?? window.getNormalBounds?.() ?? window.getBounds())
+          : window.getBounds();
+        estadoAntesDaTelaCheia.set(window, {
+          ativa: true,
+          estavaMaximizada,
+          eraMini,
+          bounds: sanitizarRetangulo(boundsAntes),
+        });
+      }
+      window.setFullScreen(true);
+      if (!window.isFullScreen()) {
+        const monitorBounds = obterDisplayBoundsDaJanela(window);
+        if (window.isMaximized()) window.unmaximize();
+        window.setBounds(monitorBounds, false);
+      }
+      aplicarCantosDwm(window, { forcar: true });
+      emitirEstadoDaJanela(window);
+      return { ok: true, telaCheia: true, maximizada: false };
+    }
+
+    const salvo = estadoAntesDaTelaCheia.get(window);
+    estadoAntesDaTelaCheia.delete(window);
+    if (window.isFullScreen()) window.setFullScreen(false);
+    const restaurarEstadoPrevio = () => {
+      if (window.isDestroyed?.() || estaEmTelaCheia(window)) return;
+      if (salvo?.eraMini) {
+        window.setMinimumSize(MINI_LARGURA_MIN, MINI_ALTURA_MIN);
+      } else {
+        window.setMinimumSize(LARGURA_MINIMA, ALTURA_MINIMA);
+      }
+      if (salvo?.estavaMaximizada) {
+        if (salvo.bounds) {
+          normalBounds.set(window, salvo.bounds);
+          window.setBounds(salvo.bounds, false);
+        }
+        if (!window.isMaximized()) window.maximize();
+      } else if (salvo?.bounds) {
+        if (window.isMaximized()) window.unmaximize();
+        window.setBounds(salvo.bounds, false);
+      }
+      aplicarCantosDwm(window, { forcar: true });
+      emitirEstadoDaJanela(window);
+    };
+    restaurarEstadoPrevio();
+    const timerFs = setTimeout(() => {
+      telaCheiaTimers.delete(window);
+      restaurarEstadoPrevio();
+    }, 60);
+    telaCheiaTimers.set(window, timerFs);
+    return { ok: true, telaCheia: false, maximizada: window.isMaximized() };
   }
   if (acao === "minimizar-bandeja") {
     const proximo = typeof valor === "boolean" ? valor : !prefsNativas.minimizarParaBandeja;
@@ -892,6 +1013,52 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
     await salvarPreferenciasNativas(prefsNativas);
     emitirEstadoDaJanela(window);
     return { ok: true, atalhosGlobais: prefsNativas.atalhosGlobais };
+  }
+  if (acao === "executar-atualizacao") {
+    try {
+      const updatesDir = join(pastaDeDownloads(), "Updates");
+      const metaRaw = await readFile(join(updatesDir, "latest-downloaded.json"), "utf8");
+      const meta = JSON.parse(metaRaw);
+      const alvo = typeof meta?.savedPath === "string" ? meta.savedPath : "";
+      if (!alvo || !alvo.startsWith(updatesDir) || !existsSync(alvo)) {
+        return { ok: false, erro: "Nenhum pacote de atualização baixado foi encontrado." };
+      }
+      if (!/\.(?:exe|zip)$/i.test(alvo)) {
+        return { ok: false, erro: "Formato de pacote de atualização inválido." };
+      }
+      const errMsg = await shell.openPath(alvo);
+      if (errMsg) return { ok: false, erro: `Não foi possível abrir o instalador: ${errMsg}` };
+      return { ok: true, caminho: alvo };
+    } catch (erro) {
+      return { ok: false, erro: `Falha ao abrir atualização baixada: ${erro?.message ?? erro}` };
+    }
+  }
+  if (acao === "mini-dimensao") {
+    if (miniPlayerAtivo.get(window) !== true) {
+      return { ok: false, erro: "Miniplayer não está ativo." };
+    }
+    const modo = typeof valor === "string" ? valor.trim().toLowerCase() : "card";
+    const preset = modo === "pilula"
+      ? { width: 420, height: 132, minWidth: 340, minHeight: 120 }
+      : modo === "vertical"
+        ? { width: 368, height: 492, minWidth: 340, minHeight: 440 }
+        : { width: MINI_LARGURA, height: MINI_ALTURA, minWidth: MINI_LARGURA_MIN, minHeight: MINI_ALTURA_MIN };
+    const atual = window.getBounds();
+    const area = obterWorkArea(atual);
+    const w = limitarIntervalo(preset.width, preset.minWidth, area.width);
+    const h = limitarIntervalo(preset.height, preset.minHeight, area.height);
+    const cx = atual.x + Math.round((atual.width - w) / 2);
+    const cy = atual.y + (atual.height - h);
+    const novoRect = {
+      x: limitarIntervalo(cx, area.x, area.x + area.width - w),
+      y: limitarIntervalo(cy, area.y, area.y + area.height - h),
+      width: w,
+      height: h,
+    };
+    window.setMinimumSize(preset.minWidth, preset.minHeight);
+    window.setBounds(novoRect, false);
+    aplicarCantosDwm(window, { forcar: true });
+    return { ok: true, modo, bounds: novoRect };
   }
   return { ok: false, erro: "Acao desconhecida." };
 });
@@ -1066,6 +1233,7 @@ ipcMain.handle("roquetify:set-mini-player", async (event, enabled) => {
       }
     }, 60);
     miniPlayerTimers.set(window, timerDwm);
+    aplicarCantosDwm(window, { forcar: true });
 
     return { ok: true, emMiniPlayer: true, bounds: alvoMini };
   }
@@ -1098,6 +1266,7 @@ ipcMain.handle("roquetify:set-mini-player", async (event, enabled) => {
     miniY: miniBounds.y,
     normalBounds: alvoNormal,
   });
+  aplicarCantosDwm(window, { forcar: true });
 
   return { ok: true, emMiniPlayer: false, bounds: alvoNormal };
 });
@@ -1239,6 +1408,7 @@ async function createWindow(origemCrua) {
     // falta faz.
     // =======================================================================
     thickFrame: !SEM_MOLDURA,
+    roundedCorners: true,
     autoHideMenuBar: true,
     icon: join(here, "..", "icons", "roquetify-512.png"),
     webPreferences: {
@@ -1271,6 +1441,7 @@ async function createWindow(origemCrua) {
     if (ondeEstava.normalBounds) normalBounds.set(window, ondeEstava.normalBounds);
     estavaMaximizadaAntesDoMini.set(window, ondeEstava.estavaMaximizada === true);
   }
+  aplicarCantosDwm(window, { forcar: true });
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
@@ -1349,6 +1520,7 @@ async function createWindow(origemCrua) {
   //                                 moldura — *e onde o menu costuma voltar
   // =========================================================================
   const contarOEstadoDaJanela = () => {
+    aplicarCantosDwm(window);
     emitirEstadoDaJanela(window);
   };
   // =========================================================================
@@ -1377,7 +1549,20 @@ async function createWindow(origemCrua) {
   // casos que o operador descreve: *maximizar *e restaurar.
   // =========================================================================
   for (const evento of ["maximize", "unmaximize", "restore", "resize", "focus", "enter-full-screen", "leave-full-screen"]) {
-    window.on(evento, contarOEstadoDaJanela);
+    window.on(evento, () => {
+      if (evento === "leave-full-screen" && !window.isFullScreen?.()) {
+        const salvo = estadoAntesDaTelaCheia.get(window);
+        if (salvo?.ativa) {
+          estadoAntesDaTelaCheia.delete(window);
+          if (salvo.estavaMaximizada && !window.isMaximized?.()) {
+            try { window.maximize(); } catch { /* segue */ }
+          } else if (!salvo.estavaMaximizada && salvo.bounds) {
+            try { window.setBounds(salvo.bounds, false); } catch { /* segue */ }
+          }
+        }
+      }
+      contarOEstadoDaJanela();
+    });
   }
 
   janelaPrincipal = window;
@@ -1429,8 +1614,15 @@ async function createWindow(origemCrua) {
       clearTimeout(timer);
       miniPlayerTimers.delete(window);
     }
+    const timerFs = telaCheiaTimers.get(window);
+    if (timerFs) {
+      clearTimeout(timerFs);
+      telaCheiaTimers.delete(window);
+    }
     miniPlayerAtivo.delete(window);
     estavaMaximizadaAntesDoMini.delete(window);
+    estadoDwmPorJanela.delete(window);
+    estadoAntesDaTelaCheia.delete(window);
     if (janelaPrincipal === window) janelaPrincipal = null;
     liberarBloqueioEnergia();
   });

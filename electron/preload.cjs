@@ -151,12 +151,18 @@ contextBridge.exposeInMainWorld("roquetifyDesktop", Object.freeze({
   // =========================================================================
   janelaAcao: (acao, valor) => {
     if (acao && typeof acao === "object" && !Array.isArray(acao)) {
+      const valObj = typeof acao.valor === "boolean"
+        ? { valor: acao.valor }
+        : (typeof acao.valor === "string" && acao.valor.length <= 32 ? { valor: acao.valor } : {});
       return ipcRenderer.invoke("roquetify:janela:acao", {
         acao: String(acao.acao || ""),
-        ...(typeof acao.valor === "boolean" ? { valor: acao.valor } : {}),
+        ...valObj,
       });
     }
     if (typeof valor === "boolean") {
+      return ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""), valor);
+    }
+    if (typeof valor === "string" && valor.length <= 32) {
       return ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""), valor);
     }
     return ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""));

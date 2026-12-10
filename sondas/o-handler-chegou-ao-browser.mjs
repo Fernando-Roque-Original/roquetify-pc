@@ -75,7 +75,7 @@ async function main() {
   console.log('='.repeat(98) + '\n');
 
   await ev(cdp, '1. o fonte carregado', `(async () => {
-    const r = await fetch("/src/app.js?v=197", { cache: "no-store" });
+    const r = await fetch("/src/app.js?v=199", { cache: "no-store" });
     const t = await r.text();
     return {
       status: r.status,

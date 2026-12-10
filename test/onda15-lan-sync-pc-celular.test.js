@@ -133,8 +133,10 @@ test('Onda 15 LAN Sync: UI index.html, app.js e sw.js sincronizados e seguros', 
   const sw = await readFile(resolve(APP_ROOT, 'sw.js'), 'utf8');
 
   assert.ok(html.includes('id="lan-sync-copy-btn"'));
-  assert.ok(html.includes('./src/app.js?v=197'));
-  assert.ok(sw.includes('./src/app.js?v=197'));
+  const htmlAppVer = html.match(/\.\/src\/app\.js\?v=(\d+)/)?.[1];
+  const swAppVer = sw.match(/\.\/src\/app\.js\?v=(\d+)/)?.[1];
+  assert.ok(htmlAppVer && Number(htmlAppVer) >= 197);
+  assert.equal(swAppVer, htmlAppVer);
   assert.ok(app.includes('sincronizarEstadoHostLan'));
   assert.ok(app.includes('extrairPinDeTextoLan'));
   assert.ok(renderizarPaginaHtmlPareamento({ url: 'http://127.0.0.1:1', syncUrl: 'http://127.0.0.1:1/sync?pin=123456', pin: '123456', remainingSeconds: 300 }).includes('123456'));
