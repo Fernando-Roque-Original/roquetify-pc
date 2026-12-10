@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld("roquetifyDesktop", Object.freeze({
   // a tela mostra o que der, em vez de a ponte inteira nao existir.*
   versao: versaoDoApp,
   setMiniPlayer: (enabled) => ipcRenderer.invoke("roquetify:set-mini-player", enabled === true),
+  setAlwaysOnTop: (ativo) => ipcRenderer.invoke("roquetify:set-always-on-top", ativo === true),
 
   // ---------------------------------------------------------------------------
   // DOWNLOAD EM ARQUIVO DE VERDADE
@@ -148,8 +149,26 @@ contextBridge.exposeInMainWorld("roquetifyDesktop", Object.freeze({
   // *Nenhum deles le ou escreve ficheiros — *e os dois passam pela mesma guarda
   // de origem no processo principal (eioDoApp).*
   // =========================================================================
-  janelaAcao: (acao) => ipcRenderer.invoke("roquetify:janela:acao", String(acao || "")),
+  janelaAcao: (acao, valor) => {
+    if (acao && typeof acao === "object" && !Array.isArray(acao)) {
+      return ipcRenderer.invoke("roquetify:janela:acao", {
+        acao: String(acao.acao || ""),
+        ...(typeof acao.valor === "boolean" ? { valor: acao.valor } : {}),
+      });
+    }
+    if (typeof valor === "boolean") {
+      return ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""), valor);
+    }
+    return ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""));
+  },
   janelaEstado: () => ipcRenderer.invoke("roquetify:janela:estado"),
+  configurarNativo: (acao, valor) => (
+    typeof valor === "boolean"
+      ? ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""), valor)
+      : ipcRenderer.invoke("roquetify:janela:acao", String(acao || ""))
+  ),
+  atualizarEstadoPlayer: (estado) => ipcRenderer.invoke("roquetify:estado-player", estado),
+  escolherPastaMusicas: () => ipcRenderer.invoke("roquetify:escolher-pasta-musicas"),
 
   // =========================================================================
   // O `#2211` — *e a janela AVISA quando muda de estado*
@@ -174,5 +193,9 @@ contextBridge.exposeInMainWorld("roquetifyDesktop", Object.freeze({
     const ouvinte = (_evento, estado) => chamada(estado);
     ipcRenderer.on("roquetify:janela:mudou", ouvinte);
     return () => ipcRenderer.removeListener("roquetify:janela:mudou", ouvinte);
-  }
+  },
+
+  // Ponte RFC 8252 (OAuth no navegador externo do sistema) + foco na janela do app.
+  abrirUrlExterna: (url) => ipcRenderer.invoke("roquetify:abrir-url-externa", String(url || "")),
+  focarJanela: () => ipcRenderer.invoke("roquetify:focar-janela")
 }));

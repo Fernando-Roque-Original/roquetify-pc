@@ -1,5 +1,5 @@
 // JavaScript/Electron 38+/Windows x64 — processo principal do Roquetify Desktop.
-import { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, shell } from "electron";
+import * as electronMod from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
@@ -7,7 +7,13 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { startRoquetifyServer } from "../server.mjs";
 import { nomeDeArquivo, nomeSemColisao, validarTamanho, extensaoDe } from "../src/download-nome.mjs";
 import { comTagId3, metadadosDoItem, podeEscreverTag } from "../src/tags-de-audio.mjs";
-import { converterComFfmpeg, normalizarFormato } from "./converter-audio.mjs";
+import { abortarConversoes, converterComFfmpeg, normalizarFormato } from "./converter-audio.mjs";
+import { obterOuCriarChaveDeSessao } from "./cofre-sessoes.mjs";
+import { criarBandeja } from "./bandeja.mjs";
+import { criarDiscordRpc } from "./discord-rpc.mjs";
+
+const electron = electronMod.app ? electronMod : (electronMod.default ?? electronMod);
+const { app, BrowserWindow, Menu, ipcMain, powerSaveBlocker, screen, shell, dialog, globalShortcut } = electron;
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -59,6 +65,114 @@ function caminhoDoFfmpeg() {
 }
 let appServer;
 let bloqueioEnergiaId = null;
+let saindoDeVerdade = false;
+let janelaPrincipal = null;
+let bandeja = null;
+let discordRpc = null;
+
+const PREFS_NATIVAS_PADRAO = Object.freeze({
+  minimizarParaBandeja: false,
+  discordRpc: false,
+  atalhosGlobais: false,
+});
+let prefsNativas = { ...PREFS_NATIVAS_PADRAO };
+
+const ATALHOS_GLOBAIS = Object.freeze([
+  ["CommandOrControl+Alt+Space", "media-toggle"],
+  ["CommandOrControl+Alt+Right", "media-next"],
+  ["CommandOrControl+Alt+Left", "media-prev"],
+  ["CommandOrControl+Alt+M", "mini-player"],
+]);
+
+function arquivoPreferenciasNativas() {
+  return join(app.getPath("userData"), "preferencias-nativas.json");
+}
+
+function sanitizarPreferenciasNativas(dados) {
+  return {
+    minimizarParaBandeja: dados?.minimizarParaBandeja === true,
+    discordRpc: dados?.discordRpc === true,
+    atalhosGlobais: dados?.atalhosGlobais === true,
+  };
+}
+
+async function lerPreferenciasNativas() {
+  try {
+    const bruto = await readFile(arquivoPreferenciasNativas(), "utf8");
+    return sanitizarPreferenciasNativas(JSON.parse(bruto));
+  } catch {
+    return { ...PREFS_NATIVAS_PADRAO };
+  }
+}
+
+async function salvarPreferenciasNativas(prefs) {
+  try {
+    await mkdir(app.getPath("userData"), { recursive: true });
+    const conteudo = JSON.stringify(sanitizarPreferenciasNativas(prefs), null, 2);
+    await writeFile(arquivoPreferenciasNativas(), conteudo, "utf8");
+  } catch {
+    // Falha de escrita nao impede o funcionamento da sessao atual.
+  }
+}
+
+function enviarComandoMenu(comando) {
+  const alvo = janelaPrincipal && !janelaPrincipal.isDestroyed?.()
+    ? janelaPrincipal
+    : BrowserWindow.getAllWindows()[0];
+  if (!alvo || alvo.isDestroyed?.() || alvo.webContents?.isDestroyed?.()) return;
+  alvo.webContents.send("roquetify:menu", String(comando || ""));
+}
+
+function aplicarAtalhosGlobais(ativo) {
+  try {
+    globalShortcut?.unregisterAll?.();
+  } catch {
+    // segue
+  }
+  if (!ativo || typeof globalShortcut?.register !== "function") return;
+  for (const [acelerador, comando] of ATALHOS_GLOBAIS) {
+    try {
+      globalShortcut.register(acelerador, () => enviarComandoMenu(comando));
+    } catch {
+      // Outro aplicativo pode ter tomado este atalho; segue com os demais.
+    }
+  }
+}
+
+function encerrarRecursosNativos() {
+  try { abortarConversoes(); } catch { /* segue */ }
+  try { globalShortcut?.unregisterAll?.(); } catch { /* segue */ }
+  try { bandeja?.destruir?.(); } catch { /* segue */ }
+  bandeja = null;
+  try { discordRpc?.destruir?.(); } catch { /* segue */ }
+  discordRpc = null;
+}
+
+function sairDoApp() {
+  saindoDeVerdade = true;
+  encerrarRecursosNativos();
+  app.quit();
+}
+
+function montarEstadoDaJanela(window) {
+  return {
+    maximizada: window.isMaximized(),
+    telaCheia: window.isFullScreen(),
+    sempreNoTopo: window.isAlwaysOnTop(),
+    semMoldura: SEM_MOLDURA,
+    minimizarParaBandeja: prefsNativas.minimizarParaBandeja === true,
+    discordRpc: prefsNativas.discordRpc === true,
+    atalhosGlobais: prefsNativas.atalhosGlobais === true,
+    menuDeAplicacao: Menu.getApplicationMenu() === null ? null : "(existe)",
+    barraDeMenuVisivel: window.isMenuBarVisible(),
+  };
+}
+
+function emitirEstadoDaJanela(window) {
+  if (!window || window.isDestroyed?.() || window.webContents?.isDestroyed?.()) return;
+  window.setMenuBarVisibility(false);
+  window.webContents.send("roquetify:janela:mudou", montarEstadoDaJanela(window));
+}
 
 function ativarBloqueioEnergia() {
   try {
@@ -729,10 +843,19 @@ ipcMain.handle("roquetify:versao", async (event) => {
 // *E a resposta diz o que **aconteceu**, *nao o que se pediu: *quem decide se
 // uma janela maximiza e o sistema, *e um `true` inventado seria uma mentira.*
 // ===========================================================================
-ipcMain.handle("roquetify:janela:acao", async (event, acao) => {
+ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpcional) => {
   if (!veioDoApp(event)) return recusarPorOrigem("roquetify:janela:acao");
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window || window.isDestroyed()) return { ok: false, erro: "Sem janela." };
+
+  let acao = acaoOuObjeto;
+  let valor = valorOpcional;
+  if (acaoOuObjeto && typeof acaoOuObjeto === "object" && !Array.isArray(acaoOuObjeto)) {
+    acao = acaoOuObjeto.acao;
+    if ("valor" in acaoOuObjeto) valor = acaoOuObjeto.valor;
+  }
+  acao = typeof acao === "string" ? acao : "";
+
   if (acao === "minimizar") { window.minimize(); return { ok: true }; }
   if (acao === "maximizar") {
     // *O `unmaximize` existe porque um so botao faz os dois — e o rotulo na
@@ -741,6 +864,35 @@ ipcMain.handle("roquetify:janela:acao", async (event, acao) => {
     return { ok: true, maximizada: window.isMaximized() };
   }
   if (acao === "fechar") { window.close(); return { ok: true }; }
+  if (acao === "tela-cheia") {
+    const proximo = typeof valor === "boolean" ? valor : !window.isFullScreen();
+    window.setFullScreen(proximo);
+    emitirEstadoDaJanela(window);
+    return { ok: true, telaCheia: window.isFullScreen() };
+  }
+  if (acao === "minimizar-bandeja") {
+    const proximo = typeof valor === "boolean" ? valor : !prefsNativas.minimizarParaBandeja;
+    prefsNativas = { ...prefsNativas, minimizarParaBandeja: proximo };
+    await salvarPreferenciasNativas(prefsNativas);
+    emitirEstadoDaJanela(window);
+    return { ok: true, minimizarParaBandeja: prefsNativas.minimizarParaBandeja };
+  }
+  if (acao === "discord-rpc") {
+    const proximo = typeof valor === "boolean" ? valor : !prefsNativas.discordRpc;
+    prefsNativas = { ...prefsNativas, discordRpc: proximo };
+    discordRpc?.definirAtivo(proximo);
+    await salvarPreferenciasNativas(prefsNativas);
+    emitirEstadoDaJanela(window);
+    return { ok: true, discordRpc: prefsNativas.discordRpc };
+  }
+  if (acao === "atalhos-globais") {
+    const proximo = typeof valor === "boolean" ? valor : !prefsNativas.atalhosGlobais;
+    prefsNativas = { ...prefsNativas, atalhosGlobais: proximo };
+    aplicarAtalhosGlobais(proximo);
+    await salvarPreferenciasNativas(prefsNativas);
+    emitirEstadoDaJanela(window);
+    return { ok: true, atalhosGlobais: prefsNativas.atalhosGlobais };
+  }
   return { ok: false, erro: "Acao desconhecida." };
 });
 
@@ -750,36 +902,87 @@ ipcMain.handle("roquetify:janela:estado", async (event) => {
   if (!window || window.isDestroyed()) return { ok: false, erro: "Sem janela." };
   return {
     ok: true,
-    maximizada: window.isMaximized(),
-    sempreNoTopo: window.isAlwaysOnTop(),
-    // *E ela diz se os controlos proprios sao precisos — *e a resposta vem da
-    // **mesma** constante que decide o `frame`, *para nao haver duas verdades:
-    // se a janela nasce sem moldura, *os controlos sao dela.*
-    semMoldura: SEM_MOLDURA,
-    // =======================================================================
-    // O `#2192` — *e a MEDIDA que o `#2191` pedia: o menu de fallback*
-    // =======================================================================
-    // ***A hipotese veio do operador, *com uma imagem:*** *o `?` seria o
-    // **menu de fallback** do Electron, *que tenta desenhar um item de menu
-    // (Ajuda) *dentro da **area do cliente** quando nao ha barra do sistema.
-    //
-    // ***E a receita que a imagem dava*** *(`Menu.setApplicationMenu(null)`)
-    // *ja esta aplicada aqui (`tirarOMenuNativo`, *chamado no `whenReady`) —
-    // *e o `WS_SYSMENU` **caiu** (`True` -> `False`), *logo **pegou**.
-    //
-    // > ### ***"E o `#2191`: *a sugestao esta certa e **ja esta aplicada** —
-    // > ### *e sobra um `?`, *que e **outro**."***
-    //
-    // ***Logo estes dois campos respondem ao que falta saber:***
-    //
-    //     `menuDeAplicacao` ... `null` *ou o menu (o que o Electron tem)
-    //     `barraDeMenuVisivel` *se ele **desenha** uma barra sem menu
-    //
-    // *E sao **leitura pura** — *nenhum dos dois muda nada.*
-    // =======================================================================
-    menuDeAplicacao: Menu.getApplicationMenu() === null ? null : "(existe)",
-    barraDeMenuVisivel: window.isMenuBarVisible(),
+    ...montarEstadoDaJanela(window),
   };
+});
+
+ipcMain.handle("roquetify:abrir-url-externa", async (event, url) => {
+  if (!veioDoApp(event)) return recusarPorOrigem("roquetify:abrir-url-externa");
+  if (typeof url !== "string" || !url.trim() || url.length > 4096) {
+    return { ok: false, erro: "URL externa inválida." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return { ok: false, erro: "URL externa inválida." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, erro: "Apenas links HTTPS podem ser abertos no navegador externo." };
+  }
+  try {
+    await shell.openExternal(parsed.href);
+    return { ok: true };
+  } catch (erro) {
+    return { ok: false, erro: `Não foi possível abrir o navegador externo: ${erro?.message ?? erro}` };
+  }
+});
+
+ipcMain.handle("roquetify:focar-janela", async (event) => {
+  if (!veioDoApp(event)) return recusarPorOrigem("roquetify:focar-janela");
+  const janela = BrowserWindow.fromWebContents(event.sender);
+  if (!janela || janela.isDestroyed()) return { ok: false, erro: "Sem janela." };
+  if (janela.isMinimized()) janela.restore();
+  janela.show();
+  janela.focus();
+  return { ok: true };
+});
+
+ipcMain.handle("roquetify:estado-player", async (event, snapshot) => {
+  if (!veioDoApp(event)) return recusarPorOrigem("roquetify:estado-player");
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return { ok: false, erro: "Estado do player inválido." };
+  }
+  const estado = {
+    tocando: snapshot.tocando === true,
+    titulo: typeof snapshot.titulo === "string" ? snapshot.titulo.slice(0, 256) : "",
+    artista: typeof snapshot.artista === "string" ? snapshot.artista.slice(0, 256) : "",
+    album: typeof snapshot.album === "string" ? snapshot.album.slice(0, 256) : "",
+    posicaoSeg: Number.isFinite(snapshot.posicaoSeg) && snapshot.posicaoSeg >= 0 ? snapshot.posicaoSeg : null,
+    duracaoSeg: Number.isFinite(snapshot.duracaoSeg) && snapshot.duracaoSeg >= 0 ? snapshot.duracaoSeg : null,
+    progressoDownload: Number.isFinite(snapshot.progressoDownload) ? snapshot.progressoDownload : null,
+  };
+  bandeja?.atualizarEstado(estado);
+  discordRpc?.atualizar(estado);
+  return { ok: true };
+});
+
+ipcMain.handle("roquetify:escolher-pasta-musicas", async (event) => {
+  if (!veioDoApp(event)) return recusarPorOrigem("roquetify:escolher-pasta-musicas");
+  const janela = BrowserWindow.fromWebContents(event.sender);
+  if (!janela || janela.isDestroyed()) return { ok: false, pastas: [], erro: "Sem janela." };
+  if (typeof dialog?.showOpenDialog !== "function") {
+    return { ok: false, pastas: [], erro: "Seletor de pastas indisponível." };
+  }
+  try {
+    const res = await dialog.showOpenDialog(janela, {
+      title: "Escolher pasta de músicas",
+      properties: ["openDirectory", "multiSelections"],
+    });
+    const pastas = res?.canceled || !Array.isArray(res?.filePaths) ? [] : res.filePaths;
+    return { ok: !res?.canceled, pastas };
+  } catch (erro) {
+    return { ok: false, pastas: [], erro: `Não foi possível abrir o seletor de pastas: ${erro?.message ?? erro}` };
+  }
+});
+
+ipcMain.handle("roquetify:set-always-on-top", async (event, ativo) => {
+  if (!veioDoApp(event)) return recusarPorOrigem("roquetify:set-always-on-top");
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.isDestroyed()) return { ok: false, sempreNoTopo: false, erro: "Sem janela." };
+  window.setAlwaysOnTop(ativo === true, ativo === true ? "floating" : "normal");
+  emitirEstadoDaJanela(window);
+  return { ok: true, sempreNoTopo: window.isAlwaysOnTop() };
 });
 
 ipcMain.handle("roquetify:set-mini-player", async (event, enabled) => {
@@ -1112,7 +1315,12 @@ async function createWindow(origemCrua) {
       }
     }
   });
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => {
+    if (!nasceEmMini && ondeEstava.estavaMaximizada === true) {
+      try { window.maximize(); } catch { /* segue */ }
+    }
+    window.show();
+  });
 
   // =========================================================================
   // O `#2211` — *e a janela CONTA o que lhe acontece — *nos EVENTOS*
@@ -1141,17 +1349,7 @@ async function createWindow(origemCrua) {
   //                                 moldura — *e onde o menu costuma voltar
   // =========================================================================
   const contarOEstadoDaJanela = () => {
-    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
-    // ***E reafirmar a barra de menu aqui e o que a dica pede*** *— *e e
-    // barato: *se ela ja estiver escondida, *nao faz nada.*
-    window.setMenuBarVisibility(false);
-    window.webContents.send("roquetify:janela:mudou", {
-      maximizada: window.isMaximized(),
-      sempreNoTopo: window.isAlwaysOnTop(),
-      semMoldura: SEM_MOLDURA,
-      menuDeAplicacao: Menu.getApplicationMenu() === null ? null : "(existe)",
-      barraDeMenuVisivel: window.isMenuBarVisible(),
-    });
+    emitirEstadoDaJanela(window);
   };
   // =========================================================================
   // O `#2271` — *e o `resize` entra na lista, *e a ORDEM e o que importa*
@@ -1182,6 +1380,46 @@ async function createWindow(origemCrua) {
     window.on(evento, contarOEstadoDaJanela);
   }
 
+  janelaPrincipal = window;
+  if (!bandeja) {
+    bandeja = criarBandeja({
+      app,
+      window,
+      aoSair: sairDoApp,
+      aoComando: enviarComandoMenu,
+    });
+  } else {
+    bandeja.definirJanela(window);
+  }
+
+  window.on("close", (event) => {
+    try {
+      if (!window.isDestroyed?.()) {
+        const emMini = miniPlayerAtivo.get(window) === true;
+        const maxAtual = emMini
+          ? estavaMaximizadaAntesDoMini.get(window) === true
+          : window.isMaximized?.() === true;
+        const boundsParaSalvar = emMini
+          ? (normalBounds.get(window) ?? medidaNormal)
+          : (maxAtual ? (normalBounds.get(window) ?? window.getNormalBounds?.() ?? window.getBounds?.()) : window.getBounds?.());
+        if (boundsParaSalvar) {
+          void salvarJanela({
+            ...boundsParaSalvar,
+            emMiniPlayer: emMini,
+            estavaEmMini: emMini,
+            estavaMaximizada: maxAtual,
+            normalBounds: boundsParaSalvar,
+            ...(emMini ? { miniBounds: window.getBounds?.() } : {}),
+          }).catch(() => {});
+        }
+      }
+    } catch { /* segue */ }
+    if (!saindoDeVerdade && prefsNativas.minimizarParaBandeja && bandeja?.ativa) {
+      event.preventDefault();
+      window.hide?.();
+    }
+  });
+
   // Impede o sistema operacional de suspender o app enquanto houver áudio tocando.
   window.webContents.on("media-started-playing", () => ativarBloqueioEnergia());
   window.webContents.on("media-paused", () => liberarBloqueioEnergia());
@@ -1193,6 +1431,7 @@ async function createWindow(origemCrua) {
     }
     miniPlayerAtivo.delete(window);
     estavaMaximizadaAntesDoMini.delete(window);
+    if (janelaPrincipal === window) janelaPrincipal = null;
     liberarBloqueioEnergia();
   });
 
@@ -1282,6 +1521,7 @@ if (!temALock) {
     // e nao abrir uma segunda janela com outra origem.
     for (const janela of BrowserWindow.getAllWindows()) {
       if (janela.isMinimized()) janela.restore();
+      janela.show();
       janela.focus();
     }
     if (BrowserWindow.getAllWindows().length === 0 && appServer) {
@@ -1290,14 +1530,33 @@ if (!temALock) {
   });
 
   app.whenReady().then(async () => {
+    process.env.ROQUETIFY_DATA_DIR = app.getPath("userData");
+    process.env.ROQUETIFY_SESSION_KEY = obterOuCriarChaveDeSessao({
+      userDataDir: process.env.ROQUETIFY_DATA_DIR,
+    });
+    prefsNativas = await lerPreferenciasNativas();
+
     const started = await subirServidor();
     appServer = started.server;
-  // A origem fica guardada para o IPC conferir quem chamou.
-  appOrigin = started.origin;
+    // A origem fica guardada para o IPC conferir quem chamou.
+    appOrigin = started.origin;
     tirarOMenuNativo();
+
+    discordRpc = criarDiscordRpc();
+    discordRpc.definirAtivo(prefsNativas.discordRpc);
+    aplicarAtalhosGlobais(prefsNativas.atalhosGlobais);
+
     createWindow(started.origin);
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(started.origin);
+      const janelas = BrowserWindow.getAllWindows();
+      if (janelas.length === 0) {
+        createWindow(started.origin);
+      } else {
+        const ativa = janelas[0];
+        if (ativa.isMinimized?.()) ativa.restore?.();
+        ativa.show?.();
+        ativa.focus?.();
+      }
     });
   });
 }
@@ -1364,6 +1623,9 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  saindoDeVerdade = true;
   liberarBloqueioEnergia();
+  try { appServer?.closeAllConnections?.(); } catch { /* segue */ }
   appServer?.close();
+  encerrarRecursosNativos();
 });

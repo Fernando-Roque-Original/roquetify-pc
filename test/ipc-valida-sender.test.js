@@ -144,14 +144,19 @@ test('os handlers de IPC existem e sao os CINCO esperados', async () => {
   // que ja e do app, *e o segundo **so responde**.*
   // ===========================================================================
   const hs = handlers(await lerMain());
-  assert.equal(hs.length, 7, `esperado 7 handlers, achou ${hs.length}`);
+  assert.equal(hs.length, 12, `esperado 12 handlers, achou ${hs.length}`);
   const canais = hs.map((h) => h.canal).sort();
   assert.deepEqual(canais, [
     'roquetify:abrir-pasta-downloads',
+    'roquetify:abrir-url-externa',
+    'roquetify:escolher-pasta-musicas',
+    'roquetify:estado-player',
+    'roquetify:focar-janela',
     'roquetify:janela:acao',
     'roquetify:janela:estado',
     'roquetify:listar-downloads',
     'roquetify:salvar-download',
+    'roquetify:set-always-on-top',
     'roquetify:set-mini-player',
     'roquetify:versao',
   ]);

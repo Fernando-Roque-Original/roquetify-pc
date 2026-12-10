@@ -47,6 +47,18 @@ dist-windows-*/
 # Capturas em subpastas de sondas, cache Python e pasta de backups locais
 sondas/**/*.png
 sondas/prints/
+prints/
+scratch/
 __pycache__/
 *.pyc
 backups/
+
+# Credenciais, cofres cifrados e configuracoes locais de runtime (nunca versionar)
+.grok/
+oauth-config.json
+oauth-sessions.enc
+*.dpapi
+*.key
+*.enc
+local-folders.json
+preferencias-nativas.json

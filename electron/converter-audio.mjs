@@ -79,18 +79,54 @@ export function argumentosDoFfmpeg(formato) {
  * *Existe como funcao de topo para o teste lhe poder passar um `run` falso* —
  * *e assim a conversao testa-se sem gastar segundos de CPU.*
  */
-export function correrComando(comando, args) {
+const MAX_STDERR_BYTES = 8192;
+const TIMEOUT_FFMPEG_MS = 120_000;
+const PROCESSOS_ATIVOS = new Set();
+
+export function abortarConversoes() {
+  for (const processo of PROCESSOS_ATIVOS) {
+    try { processo.kill(); } catch { /* segue */ }
+  }
+  PROCESSOS_ATIVOS.clear();
+}
+
+export function correrComando(comando, args, { timeoutMs = TIMEOUT_FFMPEG_MS } = {}) {
   return new Promise((resolver) => {
     let stderr = "";
+    let settled = false;
+    let timer = null;
     let processo;
+
+    const finalizar = (resultado) => {
+      if (settled) return;
+      settled = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (processo) PROCESSOS_ATIVOS.delete(processo);
+      resolver(resultado);
+    };
+
     try {
       processo = spawn(comando, args, { windowsHide: true });
     } catch (erro) {
-      return resolver({ ok: false, codigo: -1, stderr: String(erro?.message ?? erro) });
+      return finalizar({ ok: false, codigo: -1, stderr: String(erro?.message ?? erro) });
     }
-    processo.stderr?.on("data", (pedaco) => { stderr += pedaco.toString(); });
-    processo.once("error", (erro) => resolver({ ok: false, codigo: -1, stderr: String(erro?.message ?? erro) }));
-    processo.once("close", (codigo) => resolver({ ok: codigo === 0, codigo, stderr: stderr.slice(0, 800) }));
+
+    PROCESSOS_ATIVOS.add(processo);
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        try { processo.kill(); } catch { /* segue */ }
+        finalizar({ ok: false, codigo: -1, stderr: "Tempo limite da conversão excedido." });
+      }, timeoutMs);
+      timer.unref?.();
+    }
+
+    processo.stderr?.on("data", (pedaco) => {
+      if (stderr.length < MAX_STDERR_BYTES) {
+        stderr += pedaco.toString().slice(0, MAX_STDERR_BYTES - stderr.length);
+      }
+    });
+    processo.once("error", (erro) => finalizar({ ok: false, codigo: -1, stderr: String(erro?.message ?? erro) }));
+    processo.once("close", (codigo) => finalizar({ ok: codigo === 0, codigo, stderr: stderr.slice(0, 800) }));
   });
 }
 
