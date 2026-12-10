@@ -105,7 +105,7 @@ async function main() {
   // *3. o que e' que o app exporta? o modulo arrancou?*
   await ev(cdp, 'o modulo arrancou?', `(async () => {
     try {
-      const m = await import("./src/app.js?v=199");
+      const m = await import("./src/app.js?v=200");
       return { exporta: Object.keys(m).slice(0, 8), temArteParaItem: typeof m.arteParaItem };
     } catch (e) { return { erro: e.message.slice(0, 140) }; }
   })()`);

@@ -289,6 +289,21 @@ test('Onda 17: icones squircle arredondados (SVG+PNG), tela cheia stateful e gua
   assert.ok(mainMjs.includes('estadoAntesDaTelaCheia'));
   assert.ok(mainMjs.includes('estaEmTelaCheia'));
   assert.ok(mainMjs.includes('restaurarEstadoPrevio'));
+  assert.ok(mainMjs.includes('obterDisplayBoundsDaJanela'));
+  assert.ok(mainMjs.includes('modo === "seletor"'), 'preset seletor para expandir miniplayer ao abrir picker de playlists');
+  assert.ok(mainMjs.includes('aplicarBoundsMonitor'), 're-aplica bounds do monitor apos unmaximize no fallback de tela cheia');
+
+  const indexHtml = await readFile(join(APP_ROOT, 'index.html'), 'utf8');
+  assert.ok(indexHtml.includes('id="vtr-miniplayer-toggle"'), 'Vitrine expoe atalho direto para o Mini-Player');
+
+  const appJs = await readFile(join(APP_ROOT, 'src', 'app.js'), 'utf8');
+  assert.ok(appJs.includes('byId("vtr-miniplayer-toggle")'), 'handler de clique do botao Mini-Player na Vitrine');
+  assert.ok(appJs.includes('restaurarMiniAposSeletor'), 'miniplayer restaura dimensao ao fechar seletor de playlists');
+
+  const themeCss = await readFile(join(APP_ROOT, 'src', 'theme.css'), 'utf8');
+  assert.ok(themeCss.includes('body.is-mini-player #seletor-de-playlists[open]'), 'CSS responsivo do seletor de playlists no Mini-Player');
+  assert.ok(themeCss.includes('#vitrine .vitrine-topo {\r\n  -webkit-app-region: drag;') || themeCss.includes('#vitrine .vitrine-topo {\n  -webkit-app-region: drag;'), 'topo da Vitrine arrastavel quando janela flutuante');
+  assert.ok(themeCss.includes('body.tem-barra-da-janela:not([data-tela-cheia="true"]) #janela-barra'), 'barra da janela acima da Vitrine');
 
   const preloadCjs = await readFile(join(APP_ROOT, 'electron', 'preload.cjs'), 'utf8');
   assert.ok(preloadCjs.includes('typeof valor === "string" && valor.length <= 32'));

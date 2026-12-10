@@ -85,7 +85,14 @@ const DWM_BORDA_NENHUMA = 0xFFFFFFFE;
 
 function estaEmTelaCheia(window) {
   if (!window || window.isDestroyed?.()) return false;
-  return Boolean(window.isFullScreen?.() || estadoAntesDaTelaCheia.get(window)?.ativa === true);
+  if (window.isFullScreen?.()) return true;
+  const salvo = estadoAntesDaTelaCheia.get(window);
+  if (salvo?.ativa !== true) return false;
+  if (Number.isFinite(salvo.iniciadoEm) && (Date.now() - salvo.iniciadoEm) < 250) return true;
+  if (window.isMaximized?.()) return false;
+  const b = window.getBounds?.();
+  const mon = obterDisplayBoundsDaJanela(window);
+  return Boolean(b && mon && b.width >= mon.width - 2 && b.height >= mon.height - 2);
 }
 
 function obterDisplayBoundsDaJanela(window) {
@@ -944,6 +951,7 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
           : window.getBounds();
         estadoAntesDaTelaCheia.set(window, {
           ativa: true,
+          iniciadoEm: Date.now(),
           estavaMaximizada,
           eraMini,
           bounds: sanitizarRetangulo(boundsAntes),
@@ -951,13 +959,29 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
       }
       window.setFullScreen(true);
       if (!window.isFullScreen()) {
-        const monitorBounds = obterDisplayBoundsDaJanela(window);
-        if (window.isMaximized()) window.unmaximize();
-        window.setBounds(monitorBounds, false);
+        const aplicarBoundsMonitor = () => {
+          if (window.isDestroyed?.() || estadoAntesDaTelaCheia.get(window)?.ativa !== true) return;
+          const monitorBounds = obterDisplayBoundsDaJanela(window);
+          window.setResizable(true);
+          if (window.isMaximized?.()) window.unmaximize();
+          window.setBounds(monitorBounds, false);
+          aplicarCantosDwm(window, { forcar: true });
+          emitirEstadoDaJanela(window);
+        };
+        aplicarBoundsMonitor();
+        const timerEntrada = setTimeout(() => {
+          telaCheiaTimers.delete(window);
+          aplicarBoundsMonitor();
+          setTimeout(() => {
+            if (!window.isDestroyed?.()) emitirEstadoDaJanela(window);
+          }, 220);
+        }, 60);
+        telaCheiaTimers.set(window, timerEntrada);
+      } else {
+        aplicarCantosDwm(window, { forcar: true });
+        emitirEstadoDaJanela(window);
       }
-      aplicarCantosDwm(window, { forcar: true });
-      emitirEstadoDaJanela(window);
-      return { ok: true, telaCheia: true, maximizada: false };
+      return { ok: true, telaCheia: estaEmTelaCheia(window), maximizada: window.isMaximized() };
     }
 
     const salvo = estadoAntesDaTelaCheia.get(window);
@@ -979,6 +1003,13 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
       } else if (salvo?.bounds) {
         if (window.isMaximized()) window.unmaximize();
         window.setBounds(salvo.bounds, false);
+      } else if (!window.isMaximized()) {
+        const b = window.getBounds?.();
+        const mon = obterDisplayBoundsDaJanela(window);
+        if (b && mon && b.width >= mon.width - 2 && b.height >= mon.height - 2) {
+          const destino = clampingNormalBounds(normalBounds.get(window), obterWorkArea(b));
+          window.setBounds(destino, false);
+        }
       }
       aplicarCantosDwm(window, { forcar: true });
       emitirEstadoDaJanela(window);
@@ -987,6 +1018,12 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
     const timerFs = setTimeout(() => {
       telaCheiaTimers.delete(window);
       restaurarEstadoPrevio();
+      setTimeout(() => {
+        if (!window.isDestroyed?.() && !estaEmTelaCheia(window)) {
+          aplicarCantosDwm(window, { forcar: true });
+          emitirEstadoDaJanela(window);
+        }
+      }, 120);
     }, 60);
     telaCheiaTimers.set(window, timerFs);
     return { ok: true, telaCheia: false, maximizada: window.isMaximized() };
@@ -1042,7 +1079,9 @@ ipcMain.handle("roquetify:janela:acao", async (event, acaoOuObjeto, valorOpciona
       ? { width: 420, height: 132, minWidth: 340, minHeight: 120 }
       : modo === "vertical"
         ? { width: 368, height: 492, minWidth: 340, minHeight: 440 }
-        : { width: MINI_LARGURA, height: MINI_ALTURA, minWidth: MINI_LARGURA_MIN, minHeight: MINI_ALTURA_MIN };
+        : modo === "seletor"
+          ? { width: 440, height: 468, minWidth: 360, minHeight: 420 }
+          : { width: MINI_LARGURA, height: MINI_ALTURA, minWidth: MINI_LARGURA_MIN, minHeight: MINI_ALTURA_MIN };
     const atual = window.getBounds();
     const area = obterWorkArea(atual);
     const w = limitarIntervalo(preset.width, preset.minWidth, area.width);
@@ -1560,6 +1599,26 @@ async function createWindow(origemCrua) {
             try { window.setBounds(salvo.bounds, false); } catch { /* segue */ }
           }
         }
+      } else if ((evento === "unmaximize" || evento === "restore" || evento === "resize") && !window.isFullScreen?.()) {
+        const salvo = estadoAntesDaTelaCheia.get(window);
+        const foraDaJanelaDeEntrada = !Number.isFinite(salvo?.iniciadoEm) || (Date.now() - salvo.iniciadoEm) >= 250;
+        if (salvo?.ativa && foraDaJanelaDeEntrada) {
+          const b = window.getBounds?.();
+          const mon = obterDisplayBoundsDaJanela(window);
+          if (!b || !mon || b.width < mon.width - 2 || b.height < mon.height - 2) {
+            estadoAntesDaTelaCheia.delete(window);
+            aplicarCantosDwm(window, { forcar: true });
+          }
+        }
+      }
+      if (evento === "unmaximize" || evento === "restore" || evento === "leave-full-screen") {
+        aplicarCantosDwm(window, { forcar: true });
+        setTimeout(() => {
+          if (!window.isDestroyed?.()) aplicarCantosDwm(window, { forcar: true });
+        }, 50);
+        setTimeout(() => {
+          if (!window.isDestroyed?.()) aplicarCantosDwm(window, { forcar: true });
+        }, 160);
       }
       contarOEstadoDaJanela();
     });
