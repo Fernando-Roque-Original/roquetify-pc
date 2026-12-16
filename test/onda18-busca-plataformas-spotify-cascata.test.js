@@ -497,3 +497,225 @@ test('v5.2.2 Spotify 1-clique embutido + sessão cifrada + links album/track/art
     await rm(dirTmp, { recursive: true, force: true });
   }
 });
+
+test('v5.2.3 Spotify 1-clique automático embutido (zero env), callback /login, conta conectada e failover Pathfinder autenticado', async () => {
+  const dirTmp = await mkdtemp(join(tmpdir(), 'rq-spotify-v523-'));
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. Out-of-the-box sem nenhuma env var: cliente oficial embutido pronto para 1 clique
+    const defaults = createOAuthDefaults({ dataDir: dirTmp, env: {} });
+    const spStatus = defaults.getProviderStatus('spotify');
+    assert.equal(spStatus.hasDefaultClientId, true);
+    assert.equal(spStatus.poolSize, 1);
+    assert.equal(spStatus.activeClientLabel, 'Roquetify Oficial');
+    assert.equal(spStatus.defaultClientId, '65b708073fc0480ea92a077233ca87bd');
+    assert.equal(defaults.getPublicConfig().spotifyClients.length, 0);
+
+    // ROQUETIFY_DISABLE_BUILTIN_OAUTH=1 desabilita o embutido com segurança
+    const disabled = createOAuthDefaults({ dataDir: dirTmp, env: { ROQUETIFY_DISABLE_BUILTIN_OAUTH: '1' } });
+    assert.equal(disabled.getProviderStatus('spotify').hasDefaultClientId, false);
+    assert.equal(disabled.getProviderStatus('spotify').poolSize, 0);
+
+    // 2. Fluxo HTTP 1-clique completo via /login + perfil + renovação rolling 30d + failover Pathfinder em /v1 429
+    const keyHex = '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff';
+    const fakeAccess = 'BQ-v523-desktop-access';
+    const fakeRefresh = 'AQ-v523-desktop-refresh';
+    const privPlId = '7v523PrivateList000001';
+
+    const mockUpstream = async (url, init = {}) => {
+      const href = String(url);
+      if (href === 'https://accounts.spotify.com/api/token') {
+        const bodyParams = new URLSearchParams(String(init.body || ''));
+        assert.equal(bodyParams.get('client_id'), '65b708073fc0480ea92a077233ca87bd');
+        assert.match(bodyParams.get('redirect_uri') || '', /^http:\/\/127\.0\.0\.1:\d+\/login$/);
+        return Response.json({ access_token: fakeAccess, refresh_token: fakeRefresh, expires_in: 3600 });
+      }
+      if (href.startsWith('https://api.spotify.com/v1/')) {
+        // Simula throttle 429 global em /v1 para provar failover Pathfinder autenticado
+        return Response.json({ error: { status: 429, message: 'API rate limit exceeded' } }, { status: 429, headers: { 'retry-after': '5' } });
+      }
+      if (href === 'https://api-partner.spotify.com/pathfinder/v2/query') {
+        const authHdr = String(init?.headers?.authorization ?? init?.headers?.Authorization ?? '');
+        assert.equal(authHdr, `Bearer ${fakeAccess}`, 'Pathfinder autenticado deve enviar Bearer da sessão do usuário');
+        const body = JSON.parse(String(init.body || '{}'));
+        if (body.operationName === 'profileAttributes') {
+          return Response.json({ data: { me: { profile: { name: 'Fernando Roque', username: 'froque' } } } });
+        }
+        if (body.operationName === 'libraryV3') {
+          return Response.json({
+            data: {
+              me: {
+                libraryV3: {
+                  items: [{
+                    item: {
+                      __typename: 'PlaylistResponseWrapper',
+                      _uri: `spotify:playlist:${privPlId}`,
+                      data: {
+                        __typename: 'Playlist',
+                        uri: `spotify:playlist:${privPlId}`,
+                        name: 'Privada do Fernando',
+                        public: false,
+                        images: { items: [{ sources: [{ url: 'https://i.scdn.co/image/priv640', width: 640, height: 640 }] }] },
+                        ownerV2: { data: { name: 'Fernando Roque' } },
+                        content: { totalCount: 2 },
+                      },
+                    },
+                  }],
+                },
+              },
+            },
+          });
+        }
+        if (body.operationName === 'fetchLibraryTracks') {
+          return Response.json({
+            data: {
+              me: {
+                library: {
+                  tracks: {
+                    totalCount: 1,
+                    pagingInfo: { offset: 0, limit: 50 },
+                    items: [{
+                      addedAt: { isoString: '2026-12-16T00:00:00Z' },
+                      track: {
+                        _uri: 'spotify:track:4cOdK2wGLETKBW3PvgPWqT',
+                        data: {
+                          __typename: 'Track',
+                          name: 'Never Gonna Give You Up',
+                          duration: { totalMilliseconds: 213573 },
+                          artists: { items: [{ profile: { name: 'Rick Astley' } }] },
+                          albumOfTrack: { coverArt: { sources: [{ url: 'https://i.scdn.co/image/rick640', width: 640, height: 640 }] } },
+                        },
+                      },
+                    }],
+                  },
+                },
+              },
+            },
+          });
+        }
+        if (body.operationName === 'fetchPlaylist') {
+          return Response.json({
+            data: {
+              playlistV2: {
+                name: 'Privada do Fernando',
+                content: {
+                  totalCount: 1,
+                  items: [{
+                    itemV2: {
+                      data: {
+                        uri: 'spotify:track:5DaJJxTkFXv2ymTfiqunQd',
+                        name: 'Vivendo Avançado',
+                        trackDuration: { totalMilliseconds: 224000 },
+                        artists: { items: [{ profile: { name: 'Filipe Ret' } }] },
+                        albumOfTrack: { coverArt: { sources: [{ url: 'https://i.scdn.co/image/frxv640', width: 640, height: 640 }] } },
+                      },
+                    },
+                  }],
+                },
+              },
+            },
+          });
+        }
+      }
+      return originalFetch(url, init);
+    };
+
+    globalThis.fetch = mockUpstream;
+    const vault = criarCofreOAuth(dirTmp, keyHex);
+    const spAuth = createSpotifyAuth({ sessionStore: vault.spotify, fetchImpl: mockUpstream });
+    const srv = createRoquetifyServer({ dataDir: dirTmp, sessionKeyHex: keyHex, spotifyAuth: spAuth });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    try {
+      // Status inicial anuncia 1 clique + /login
+      const st0 = await (await originalFetch(`${base}/api/spotify/auth/status`)).json();
+      assert.equal(st0.connected, false);
+      assert.equal(st0.hasDefaultClientId, true);
+      assert.equal(st0.activeClientLabel, 'Roquetify Oficial');
+      assert.equal(st0.redirectUri, `${base}/login`);
+
+      // POST /api/spotify/auth/start sem clientId usa Roquetify Oficial + /login
+      const startResp = await originalFetch(`${base}/api/spotify/auth/start`, {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json' },
+        body: JSON.stringify({ externalBrowser: true }),
+      });
+      assert.equal(startResp.status, 200);
+      const pendingSetCookie = startResp.headers.get('set-cookie') || '';
+      assert.match(pendingSetCookie, /Path=\//);
+      assert.match(pendingSetCookie, /Max-Age=43200/);
+      const appCookie = pendingSetCookie.split(';')[0];
+      const startData = await startResp.json();
+      const authUrl = new URL(startData.authorizeUrl);
+      assert.equal(authUrl.searchParams.get('client_id'), '65b708073fc0480ea92a077233ca87bd');
+      assert.equal(authUrl.searchParams.get('redirect_uri'), `${base}/login`);
+      assert.match(authUrl.searchParams.get('scope') || '', /user-read-private/);
+
+      // GET /login?code=...&state=... conclui OAuth PKCE sem cookie do browser externo
+      const cbResp = await originalFetch(`${base}/login?state=${encodeURIComponent(authUrl.searchParams.get('state'))}&code=pkce-code-v523`, { redirect: 'manual' });
+      assert.equal(cbResp.status, 200);
+      const cbHtml = await cbResp.text();
+      assert.match(cbHtml, /Fernando Roque/);
+      assert.doesNotMatch(cbHtml, /<script/i);
+
+      // GET /api/spotify/auth/status retorna connected=true, accountName e renova cookie rolling 30 dias
+      const st1Resp = await originalFetch(`${base}/api/spotify/auth/status`, { headers: { cookie: appCookie } });
+      assert.equal(st1Resp.status, 200);
+      assert.match(st1Resp.headers.get('set-cookie') || '', /Max-Age=2592000/);
+      const st1 = await st1Resp.json();
+      assert.equal(st1.connected, true);
+      assert.equal(st1.accountName, 'Fernando Roque');
+
+      // Cofre cifrado em disco não vaza tokens e persiste accountName
+      const encDisk = await readFile(join(dirTmp, 'oauth-sessions.enc'), 'utf8');
+      assert.equal(encDisk.includes(fakeAccess), false);
+      assert.equal(encDisk.includes(fakeRefresh), false);
+      const loaded = criarCofreOAuth(dirTmp, keyHex).spotify.load();
+      assert.equal(loaded[0].accountName, 'Fernando Roque');
+
+      // Failovers Pathfinder autenticados quando /v1 devolve 429:
+      // a) GET /api/spotify/playlists -> libraryV3
+      const plResp = await originalFetch(`${base}/api/spotify/playlists`, { headers: { cookie: appCookie } });
+      assert.equal(plResp.status, 200);
+      const plJson = await plResp.json();
+      assert.equal(plJson.items.length, 1);
+      assert.equal(plJson.items[0].id, privPlId);
+      assert.equal(plJson.items[0].title, 'Privada do Fernando');
+
+      // b) GET /api/spotify/liked -> fetchLibraryTracks
+      const lkResp = await originalFetch(`${base}/api/spotify/liked`, { headers: { cookie: appCookie } });
+      assert.equal(lkResp.status, 200);
+      const lkJson = await lkResp.json();
+      assert.equal(lkJson.items.length, 1);
+      assert.equal(lkJson.items[0].name, 'Never Gonna Give You Up');
+
+      // c) POST /api/playlist-import (liked-tracks) -> fetchLibraryTracks
+      const impLk = await originalFetch(`${base}/api/playlist-import`, {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json', cookie: appCookie },
+        body: JSON.stringify({ provider: 'spotify', id: 'liked-tracks' }),
+      });
+      assert.equal(impLk.status, 200);
+      const impLkJson = await impLk.json();
+      assert.equal(impLkJson.tracks.length, 1);
+      assert.equal(impLkJson.tracks[0].name, 'Never Gonna Give You Up');
+
+      // d) POST /api/playlist-import (privada) -> fetchPlaylist autenticado
+      const impPriv = await originalFetch(`${base}/api/playlist-import`, {
+        method: 'POST',
+        headers: { origin: base, 'content-type': 'application/json', cookie: appCookie },
+        body: JSON.stringify({ provider: 'spotify', id: privPlId }),
+      });
+      assert.equal(impPriv.status, 200);
+      const impPrivJson = await impPriv.json();
+      assert.equal(impPrivJson.name, 'Privada do Fernando');
+      assert.equal(impPrivJson.tracks.length, 1);
+      assert.equal(impPrivJson.tracks[0].name, 'Vivendo Avançado');
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(dirTmp, { recursive: true, force: true });
+  }
+});
