@@ -24,7 +24,9 @@ import {
 } from '../src/providers.js';
 import { mapSoundCloudTrack } from '../src/soundcloud.mjs';
 import { createAppUpdater, ehUrlAtualizacaoPermitida } from '../src/app-updater.mjs';
-import { createRoquetifyServer } from '../server.mjs';
+import { createOAuthDefaults } from '../src/oauth-defaults.mjs';
+import { createYouTubeAuth } from '../src/youtube-auth.mjs';
+import { createRoquetifyServer, criarCofreOAuth } from '../server.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -241,4 +243,79 @@ test('Onda 18 UI & SW: #platform-nav existe no index.html e search-sources.mjs e
   assert.ok(sw.includes('./src/search.js?v=71'));
   assert.ok(sw.includes('./src/app.js?v=200'));
   assert.ok(sw.includes('./src/theme.css?v=76'));
+});
+
+test('v5.2.1 OAuth 1-clique: cliente Google oficial embutido sem vazar segredo + sessão criptografada persiste entre reinícios', async () => {
+  const dirTmp = await mkdtemp(join(tmpdir(), 'rq-oauth-builtin-'));
+  try {
+    const defaults = createOAuthDefaults({ dataDir: dirTmp, env: {} });
+    const status = defaults.getProviderStatus('google');
+    assert.equal(status.hasDefaultClientId, true);
+    assert.equal(status.poolSize, 1);
+    assert.equal(status.activeClientLabel, 'Roquetify Oficial');
+    assert.ok(status.defaultClientId.endsWith('.apps.googleusercontent.com'));
+
+    const pub = defaults.getPublicConfig();
+    assert.equal(pub.googleClients.length, 0, 'pool customizado permanece vazio ate o usuario adicionar outro cliente');
+    assert.equal(pub.hasGoogleDefault, true);
+    const candidates = defaults.pickCandidates('google');
+    assert.equal(candidates.length, 1);
+    assert.ok(candidates[0].clientSecret.length >= 20);
+    assert.equal(JSON.stringify(pub).includes(candidates[0].clientSecret), false, 'segredo nunca pode vazar em getPublicConfig');
+
+    // Persistencia criptografada da sessao YouTube entre duas instancias separadas (reabertura do app)
+    const keyHex = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const fakeToken = 'ya29.test-access-token-persist-001';
+    const fakeRefresh = '1//0g-test-refresh-token-persist-001';
+    const fetchMock = async (url) => {
+      const href = String(url);
+      if (href === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({
+          access_token: fakeToken,
+          refresh_token: fakeRefresh,
+          expires_in: 3600,
+          token_type: 'Bearer',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (href.startsWith('https://www.googleapis.com/youtube/v3/channels?')) {
+        return new Response(JSON.stringify({
+          items: [{ snippet: { title: 'Canal Oficial Roquetify' } }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      throw new Error(`Unexpected fetch: ${href}`);
+    };
+
+    const vault1 = criarCofreOAuth(dirTmp, keyHex);
+    const auth1 = createYouTubeAuth({ sessionStore: vault1.youtube, offline: true, fetchImpl: fetchMock });
+    const started = auth1.start({
+      clientId: candidates[0].clientId,
+      clientSecret: candidates[0].clientSecret,
+      origin: 'http://127.0.0.1:41730',
+      externalBrowser: true,
+      offline: true,
+    });
+    const cookie = String(started.cookie).split(';')[0];
+    const state = new URL(started.authorizeUrl).searchParams.get('state');
+    const finished = await auth1.callback({ code: 'auth-code-ok', state, cookieHeader: '' });
+    assert.equal(finished.ok, true);
+    assert.equal(finished.channelTitle, 'Canal Oficial Roquetify');
+
+    // Confere que o arquivo em disco esta cifrado (nao contem token nem refresh em texto claro)
+    const encRaw = await readFile(join(dirTmp, 'oauth-sessions.enc'), 'utf8');
+    assert.equal(encRaw.includes(fakeToken), false, 'access_token nao pode estar em texto claro no disco');
+    assert.equal(encRaw.includes(fakeRefresh), false, 'refresh_token nao pode estar em texto claro no disco');
+
+    // Segunda instancia apos "reiniciar o app" restaura sessao conectada + refresh_token automaticamente
+    const vault2 = criarCofreOAuth(dirTmp, keyHex);
+    const persistedEntries = vault2.youtube.load();
+    assert.equal(persistedEntries.length, 1);
+    assert.equal(persistedEntries[0].refreshToken, fakeRefresh);
+    const auth2 = createYouTubeAuth({ sessionStore: vault2.youtube, offline: true, fetchImpl: fetchMock });
+    const stAfterRestart = auth2.status(cookie, 'http://127.0.0.1:41730');
+    assert.equal(stAfterRestart.connected, true, 'sessao Google deve continuar conectada apos reiniciar o app');
+    assert.equal(stAfterRestart.channelTitle, 'Canal Oficial Roquetify');
+    assert.equal(await auth2.tokenAsync(cookie), fakeToken);
+  } finally {
+    await rm(dirTmp, { recursive: true, force: true });
+  }
 });
