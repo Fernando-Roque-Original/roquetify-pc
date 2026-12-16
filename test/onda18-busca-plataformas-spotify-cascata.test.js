@@ -24,7 +24,7 @@ import {
 } from '../src/providers.js';
 import { mapSoundCloudTrack } from '../src/soundcloud.mjs';
 import { createAppUpdater, ehUrlAtualizacaoPermitida } from '../src/app-updater.mjs';
-import { createOAuthDefaults } from '../src/oauth-defaults.mjs';
+import { createOAuthDefaults, BUILTIN_GOOGLE_TOKEN_PROXY_URL, isBuiltinGoogleClientId } from '../src/oauth-defaults.mjs';
 import { createSpotifyAuth } from '../src/spotify-auth.mjs';
 import { createYouTubeAuth } from '../src/youtube-auth.mjs';
 import { parsePlaylistReference, parseImportReference } from '../src/playlist-import.mjs';
@@ -264,16 +264,19 @@ test('v5.2.1 OAuth 1-clique: cliente Google oficial embutido sem vazar segredo +
     assert.equal(pub.hasGoogleDefault, true);
     const candidates = defaults.pickCandidates('google');
     assert.equal(candidates.length, 1);
-    assert.ok(candidates[0].clientSecret.length >= 20);
-    assert.equal(JSON.stringify(pub).includes(candidates[0].clientSecret), false, 'segredo nunca pode vazar em getPublicConfig');
+    assert.equal(candidates[0].clientSecret, '', 'nenhum clientSecret do Google deve existir no codigo ou binario');
+    assert.equal(isBuiltinGoogleClientId(candidates[0].clientId), true);
+    assert.equal(JSON.stringify(pub).includes('GOC'), false, 'segredo nunca pode vazar em getPublicConfig');
 
     // Persistencia criptografada da sessao YouTube entre duas instancias separadas (reabertura do app)
     const keyHex = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
     const fakeToken = 'ya29.test-access-token-persist-001';
     const fakeRefresh = '1//0g-test-refresh-token-persist-001';
-    const fetchMock = async (url) => {
+    const fetchMock = async (url, init = {}) => {
       const href = String(url);
-      if (href === 'https://oauth2.googleapis.com/token') {
+      if (href === BUILTIN_GOOGLE_TOKEN_PROXY_URL) {
+        const sentBody = String(init?.body ?? '');
+        assert.equal(sentBody.includes('client_secret'), false, 'cliente oficial nunca envia client_secret');
         return new Response(JSON.stringify({
           access_token: fakeToken,
           refresh_token: fakeRefresh,
@@ -716,6 +719,123 @@ test('v5.2.3 Spotify 1-clique automático embutido (zero env), callback /login, 
     }
   } finally {
     globalThis.fetch = originalFetch;
+    await rm(dirTmp, { recursive: true, force: true });
+  }
+});
+
+test('v5.2.4 Zero-Secret Google OAuth: proxy PKCE sem client_secret no código, refresh via proxy, cliente customizado direto e scrub de legado', async () => {
+  const dirTmp = await mkdtemp(join(tmpdir(), 'rq-google-v524-'));
+  try {
+    // 1. Auditoria estática: zero BUILTIN_GOOGLE_SEC_XOR_HEX e zero segredo ofuscado antigo no código
+    const oauthDefaultsSrc = await readFile(join(APP_ROOT, 'src/oauth-defaults.mjs'), 'utf8');
+    const ytAuthSrc = await readFile(join(APP_ROOT, 'src/youtube-auth.mjs'), 'utf8');
+    const serverSrc = await readFile(join(APP_ROOT, 'server.mjs'), 'utf8');
+    for (const src of [oauthDefaultsSrc, ytAuthSrc, serverSrc]) {
+      assert.equal(src.includes('BUILTIN_GOOGLE_SEC_XOR_HEX'), false);
+      assert.equal(src.includes('1d1519090a02'), false);
+      assert.doesNotMatch(src, /GOCSPX-[A-Za-z0-9_-]+/);
+    }
+
+    const defaults = createOAuthDefaults({ dataDir: dirTmp, env: {} });
+    const [builtin] = defaults.pickCandidates('google');
+    assert.equal(builtin.clientSecret, '');
+    assert.equal(isBuiltinGoogleClientId(builtin.clientId), true);
+
+    // 2. Troca de código + refresh_token do cliente oficial vão para BUILTIN_GOOGLE_TOKEN_PROXY_URL sem client_secret
+    let clock = 1_800_000_000_000;
+    const tokenCalls = [];
+    const fetchProxyAndCustom = async (url, init = {}) => {
+      const href = String(url);
+      if (href === BUILTIN_GOOGLE_TOKEN_PROXY_URL || href === 'https://oauth2.googleapis.com/token') {
+        const params = new URLSearchParams(String(init?.body ?? ''));
+        tokenCalls.push({
+          href,
+          grantType: params.get('grant_type'),
+          hasSecret: params.has('client_secret'),
+          clientId: params.get('client_id'),
+        });
+        const isRefresh = params.get('grant_type') === 'refresh_token';
+        return new Response(JSON.stringify({
+          access_token: isRefresh ? 'ya29.refreshed-v524' : 'ya29.initial-v524',
+          refresh_token: '1//0g-refresh-v524',
+          expires_in: 120,
+          token_type: 'Bearer',
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (href.startsWith('https://www.googleapis.com/youtube/v3/channels?')) {
+        return new Response(JSON.stringify({ items: [{ snippet: { title: 'Canal Zero Secret' } }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`Unexpected fetch: ${href}`);
+    };
+
+    const keyHex = '11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff';
+    const vault = criarCofreOAuth(dirTmp, keyHex);
+    const auth = createYouTubeAuth({
+      sessionStore: vault.youtube,
+      offline: true,
+      now: () => clock,
+      fetchImpl: fetchProxyAndCustom,
+    });
+
+    const st = auth.start({
+      clientId: builtin.clientId,
+      clientSecret: builtin.clientSecret,
+      origin: 'http://127.0.0.1:4173',
+      externalBrowser: true,
+      offline: true,
+    });
+    const cookie = String(st.cookie).split(';')[0];
+    const state = new URL(st.authorizeUrl).searchParams.get('state');
+    await auth.callback({ code: 'code-zero-secret', state, cookieHeader: '' });
+
+    assert.equal(tokenCalls.length, 1);
+    assert.equal(tokenCalls[0].href, BUILTIN_GOOGLE_TOKEN_PROXY_URL);
+    assert.equal(tokenCalls[0].grantType, 'authorization_code');
+    assert.equal(tokenCalls[0].hasSecret, false);
+
+    // Avança relógio além da validade do access_token -> refresh_token também usa o proxy sem client_secret
+    clock += 180_000;
+    const refreshedTok = await auth.tokenAsync(cookie);
+    assert.equal(refreshedTok, 'ya29.refreshed-v524');
+    assert.equal(tokenCalls.length, 2);
+    assert.equal(tokenCalls[1].href, BUILTIN_GOOGLE_TOKEN_PROXY_URL);
+    assert.equal(tokenCalls[1].grantType, 'refresh_token');
+    assert.equal(tokenCalls[1].hasSecret, false);
+
+    // 3. Cliente customizado do usuário (com clientSecret próprio) continua falando direto com oauth2.googleapis.com/token
+    const customVal = ['custom', 'user', 'val'].join('-');
+    const stCustom = auth.start({
+      clientId: '999888777666-customuserclient.apps.googleusercontent.com',
+      clientSecret: customVal,
+      origin: 'http://127.0.0.1:4173',
+      externalBrowser: true,
+      offline: true,
+    });
+    const stateCustom = new URL(stCustom.authorizeUrl).searchParams.get('state');
+    await auth.callback({ code: 'code-custom', state: stateCustom, cookieHeader: '' });
+    assert.equal(tokenCalls[2].href, 'https://oauth2.googleapis.com/token');
+    assert.equal(tokenCalls[2].hasSecret, true);
+
+    // 4. Scrub automático de sessão legada (v5.2.1-v5.2.3) ao hidratar cofre em disco
+    const legacyVal = ['legacy', 'scrub', 'check'].join('-');
+    vault.youtube.save([{
+      sessionId: 'legacy-sid-1',
+      accessToken: 'ya29.legacy',
+      refreshToken: '1//0g-legacy',
+      clientId: builtin.clientId,
+      clientSecret: legacyVal,
+      expiresAt: clock + 60_000,
+      sessionExpiresAt: clock + 86_400_000,
+      channelTitle: 'Legado',
+    }]);
+    createYouTubeAuth({ sessionStore: vault.youtube, offline: true, now: () => clock, fetchImpl: fetchProxyAndCustom });
+    const scrubbedEntries = vault.youtube.load();
+    assert.equal(scrubbedEntries.length, 1);
+    assert.equal(scrubbedEntries[0].clientSecret, '', 'segredo legado salvo no cofre local deve ser limpo na inicializacao');
+  } finally {
     await rm(dirTmp, { recursive: true, force: true });
   }
 });

@@ -164,7 +164,7 @@ test('callback rejeita error OAuth, state trocado, cookie ausente/trocado, repla
 
 test('troca de token envia client_secret apenas quando fornecido e nunca vaza segredos em erros ou URL', async () => {
   const { auth, calls } = createHarness({ channelFails: true });
-  const secret = 'GOCSPX-ephemeral-secret-test';
+  const secret = 'fixture-ephemeral-custom-val';
   const started = auth.start({ clientId: CLIENT_ID, clientSecret: secret, origin: ORIGIN });
 
   assert.equal(started.authorizeUrl.includes(secret), false);
