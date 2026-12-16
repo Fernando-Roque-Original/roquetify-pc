@@ -25,7 +25,11 @@ import {
 import { mapSoundCloudTrack } from '../src/soundcloud.mjs';
 import { createAppUpdater, ehUrlAtualizacaoPermitida } from '../src/app-updater.mjs';
 import { createOAuthDefaults } from '../src/oauth-defaults.mjs';
+import { createSpotifyAuth } from '../src/spotify-auth.mjs';
 import { createYouTubeAuth } from '../src/youtube-auth.mjs';
+import { parsePlaylistReference, parseImportReference } from '../src/playlist-import.mjs';
+import { fetchPlaylistImport } from '../src/playlist-import-providers.mjs';
+import { createHmac } from 'node:crypto';
 import { createRoquetifyServer, criarCofreOAuth } from '../server.mjs';
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -316,6 +320,180 @@ test('v5.2.1 OAuth 1-clique: cliente Google oficial embutido sem vazar segredo +
     assert.equal(stAfterRestart.channelTitle, 'Canal Oficial Roquetify');
     assert.equal(await auth2.tokenAsync(cookie), fakeToken);
   } finally {
+    await rm(dirTmp, { recursive: true, force: true });
+  }
+});
+
+test('v5.2.2 Spotify 1-clique embutido + sessão cifrada + links album/track/artist + busca zero-login Pathfinder', async () => {
+  const dirTmp = await mkdtemp(join(tmpdir(), 'rq-spotify-v522-'));
+  const originalFetch = globalThis.fetch;
+  try {
+    // 1. Cliente Spotify embutido (XOR 0x5A) sem poluir getPublicConfig().spotifyClients
+    const sampleSpId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const sampleXorHex = Buffer.from(sampleSpId, 'utf8').map((b) => b ^ 0x5a).toString('hex');
+    const defaults = createOAuthDefaults({ dataDir: dirTmp, env: { ROQUETIFY_BUILTIN_SPOTIFY_XOR_HEX: sampleXorHex } });
+    const spStatus = defaults.getProviderStatus('spotify');
+    assert.equal(spStatus.hasDefaultClientId, true);
+    assert.equal(spStatus.poolSize, 1);
+    assert.equal(spStatus.activeClientLabel, 'Roquetify Oficial');
+    assert.equal(spStatus.defaultClientId, sampleSpId);
+    assert.equal(defaults.getPublicConfig().spotifyClients.length, 0);
+    assert.equal(defaults.pickCandidates('spotify')[0].clientId, sampleSpId);
+
+    // 2. Persistência cifrada de sessão Spotify em oauth-sessions.enc entre reinícios
+    const keyHex = 'f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0f';
+    const fakeSpAccess = 'BQ-test-sp-access-v522';
+    const fakeSpRefresh = 'AQ-test-sp-refresh-v522';
+    const spFetchMock = async (url) => {
+      if (String(url) === 'https://accounts.spotify.com/api/token') {
+        return new Response(JSON.stringify({
+          access_token: fakeSpAccess,
+          refresh_token: fakeSpRefresh,
+          expires_in: 3600,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      throw new Error(`Unexpected Spotify token fetch: ${url}`);
+    };
+    const vault1 = criarCofreOAuth(dirTmp, keyHex);
+    const spAuth1 = createSpotifyAuth({ sessionStore: vault1.spotify, fetchImpl: spFetchMock });
+    const spBeg = spAuth1.begin({ origin: 'http://127.0.0.1:41730', clientId: sampleSpId, externalBrowser: true });
+    const spCookie = String(spBeg.cookie).split(';')[0];
+    const spState = new URL(spBeg.url).searchParams.get('state');
+    const spFin = await spAuth1.finish({ origin: 'http://127.0.0.1:41730', state: spState, code: 'sp-code-ok', cookie: '' });
+    assert.equal(spFin.connected, true);
+    const encDisk = await readFile(join(dirTmp, 'oauth-sessions.enc'), 'utf8');
+    assert.equal(encDisk.includes(fakeSpAccess), false);
+    assert.equal(encDisk.includes(fakeSpRefresh), false);
+    const vault2 = criarCofreOAuth(dirTmp, keyHex);
+    const spAuth2 = createSpotifyAuth({ sessionStore: vault2.spotify, fetchImpl: spFetchMock });
+    assert.equal(spAuth2.connected(spCookie), true);
+    assert.equal(await spAuth2.token(spCookie), fakeSpAccess);
+
+    // 3. parsePlaylistReference para playlist (inalterado), album, track e artist
+    assert.deepEqual(
+      parsePlaylistReference('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M'),
+      { provider: 'spotify', id: '37i9dQZF1DXcBWIGoYBM5M', url: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M' }
+    );
+    assert.deepEqual(
+      parsePlaylistReference('https://open.spotify.com/intl-pt/album/4aawyAB9vmqN3uQ7FjRGTy'),
+      { provider: 'spotify', id: 'album:4aawyAB9vmqN3uQ7FjRGTy', url: 'https://open.spotify.com/album/4aawyAB9vmqN3uQ7FjRGTy' }
+    );
+    assert.deepEqual(
+      parseImportReference('spotify:track:4cOdK2wGLETKBW3PvgPWqT'),
+      { provider: 'spotify', id: 'track:4cOdK2wGLETKBW3PvgPWqT', url: 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT' }
+    );
+    assert.deepEqual(
+      parsePlaylistReference('https://open.spotify.com/artist/7gJN8W0589FisSYJS17K54'),
+      { provider: 'spotify', id: 'artist:7gJN8W0589FisSYJS17K54', url: 'https://open.spotify.com/artist/7gJN8W0589FisSYJS17K54' }
+    );
+
+    // 4. Pathfinder zero-login: album + track + searchDesktop (?sources=spotify sem login) + /api/music-collection
+    const hmacSha1 = (k, m) => Promise.resolve(new Uint8Array(createHmac('sha1', Buffer.from(k)).update(Buffer.from(m)).digest()));
+    const pfMockFetch = async (url, init = {}) => {
+      const href = String(url);
+      if (href.startsWith('https://open.spotify.com/api/server-time')) {
+        return Response.json({ serverTime: Math.floor(Date.now() / 1000) });
+      }
+      if (href.startsWith('https://open.spotify.com/api/token?')) {
+        return Response.json({ accessToken: 'ANON-MOCK-TOK', accessTokenExpirationTimestampMs: Date.now() + 1800_000 });
+      }
+      if (href === 'https://api-partner.spotify.com/pathfinder/v2/query') {
+        const body = JSON.parse(String(init.body || '{}'));
+        if (body.operationName === 'getAlbum') {
+          return Response.json({
+            data: {
+              albumUnion: {
+                name: 'Vivaz',
+                artists: { items: [{ profile: { name: 'Filipe Ret' } }] },
+                coverArt: { sources: [{ url: 'https://i.scdn.co/image/vivaz640', width: 640, height: 640 }] },
+                tracksV2: {
+                  totalCount: 2,
+                  items: [
+                    { track: { uri: 'spotify:track:1111111111111111111111', name: 'Neurótico de Guerra', duration: { totalMilliseconds: 210000 }, artists: { items: [{ profile: { name: 'Filipe Ret' } }] } } },
+                    { track: { uri: 'spotify:track:2222222222222222222222', name: 'Libertários Não Morrem', duration: { totalMilliseconds: 195000 }, artists: { items: [{ profile: { name: 'Filipe Ret' } }, { profile: { name: 'Mãolee' } }] } } },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        if (body.operationName === 'getTrack') {
+          return Response.json({
+            data: {
+              trackUnion: {
+                id: '4cOdK2wGLETKBW3PvgPWqT',
+                name: 'Never Gonna Give You Up',
+                duration: { totalMilliseconds: 213573 },
+                firstArtist: { items: [{ profile: { name: 'Rick Astley' } }] },
+                otherArtists: { items: [] },
+                albumOfTrack: { coverArt: { sources: [{ url: 'https://i.scdn.co/image/rick640', width: 640, height: 640 }] } },
+              },
+            },
+          });
+        }
+        if (body.operationName === 'searchDesktop') {
+          return Response.json({
+            data: {
+              searchV2: {
+                tracksV2: {
+                  items: [{
+                    item: {
+                      data: {
+                        uri: 'spotify:track:5DaJJxTkFXv2ymTfiqunQd',
+                        name: 'Vivendo Avançado',
+                        duration: { totalMilliseconds: 224000 },
+                        artists: { items: [{ profile: { name: 'Filipe Ret' } }, { profile: { name: 'BK' } }] },
+                        albumOfTrack: { name: 'FRXV', coverArt: { sources: [{ url: 'https://i.scdn.co/image/frxv640', width: 640, height: 640 }] } },
+                      },
+                    },
+                  }],
+                },
+                artists: { items: [{ data: { uri: 'spotify:artist:7gJN8W0589FisSYJS17K54', profile: { name: 'Filipe Ret' }, visuals: { avatarImage: { sources: [{ url: 'https://i.scdn.co/image/art640', width: 640, height: 640 }] } } } }] },
+                albumsV2: { items: [{ data: { uri: 'spotify:album:0fFmKxC1JA1Bt56zkpwVMF', name: 'Vivaz', type: 'ALBUM', date: { year: 2012 }, artists: { items: [{ profile: { name: 'Filipe Ret' } }] }, coverArt: { sources: [{ url: 'https://i.scdn.co/image/vivaz640', width: 640, height: 640 }] } } }] },
+                playlists: { items: [{ data: { uri: 'spotify:playlist:3HEyEc8QeVrUbBEnxYMfuR', name: 'As Melhores Ret', ownerV2: { data: { name: 'Curador' } }, images: { items: [{ sources: [{ url: 'https://i.scdn.co/image/pl640', width: 640, height: 640 }] }] } } }] },
+              },
+            },
+          });
+        }
+      }
+      return originalFetch(url, init);
+    };
+
+    const albImp = await fetchPlaylistImport({ provider: 'spotify', id: 'album:4aawyAB9vmqN3uQ7FjRGTy', publicPreview: true }, pfMockFetch, hmacSha1);
+    assert.equal(albImp.name, 'Vivaz');
+    assert.equal(albImp.tracks.length, 2);
+    assert.equal(albImp.tracks[1].creator, 'Filipe Ret');
+    assert.deepEqual(albImp.tracks[1].artistNames, ['Filipe Ret', 'Mãolee']);
+    assert.equal(albImp.importCompleteness.status, 'complete');
+
+    const trkImp = await fetchPlaylistImport({ provider: 'spotify', id: 'track:4cOdK2wGLETKBW3PvgPWqT', publicPreview: true }, pfMockFetch, hmacSha1);
+    assert.equal(trkImp.tracks.length, 1);
+    assert.equal(trkImp.tracks[0].name, 'Never Gonna Give You Up');
+    assert.equal(trkImp.tracks[0].creator, 'Rick Astley');
+
+    globalThis.fetch = pfMockFetch;
+    const srv = createRoquetifyServer({ dataDir: dirTmp });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    try {
+      const sr = await originalFetch(`${base}/api/music-search?q=Filipe%20Ret&sources=spotify`);
+      assert.equal(sr.status, 200);
+      const sj = await sr.json();
+      assert.equal(sj.providers[0].id, 'spotify');
+      assert.equal(sj.providers[0].ok, true);
+      assert.ok(sj.items.some((x) => x.type === 'tracks' && x.name === 'Vivendo Avançado'));
+      assert.ok(sj.items.some((x) => x.type === 'albums' && x.name === 'Vivaz'));
+
+      const col = await originalFetch(`${base}/api/music-collection?type=albums&id=spotify:album:4aawyAB9vmqN3uQ7FjRGTy`);
+      assert.equal(col.status, 200);
+      const cj = await col.json();
+      assert.equal(cj.collection.name, 'Vivaz');
+      assert.equal(cj.tracks.length, 2);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
     await rm(dirTmp, { recursive: true, force: true });
   }
 });
