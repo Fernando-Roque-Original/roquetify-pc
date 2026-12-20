@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { startRoquetifyServer } from "../server.mjs";
+import { aquecerVisitorData } from "../src/youtube-music.mjs";
 import { nomeDeArquivo, nomeSemColisao, validarTamanho, extensaoDe } from "../src/download-nome.mjs";
 import { comTagId3, metadadosDoItem, podeEscreverTag } from "../src/tags-de-audio.mjs";
 import { abortarConversoes, converterComFfmpeg, normalizarFormato } from "./converter-audio.mjs";
@@ -1760,6 +1761,9 @@ async function subirServidor() {
 // instancia NAO abre, e a primeira recebe o pedido — que usamos para TRAZER A
 // JANELA EXISTENTE para a frente. *Abrir de novo passa a significar "me mostre
 // o que ja esta aberto", que e o que o usuario queria.*
+// Desativa a expiracao de 5s do transient user activation no Chromium desktop,
+// evitando NotAllowedError quando /api/music-resolve ou /api/soundcloud-stream demoram > 5s.
+app.commandLine?.appendSwitch?.("autoplay-policy", "no-user-gesture-required");
 const temALock = app.requestSingleInstanceLock();
 
 if (!temALock) {
@@ -1788,6 +1792,7 @@ if (!temALock) {
     prefsNativas = await lerPreferenciasNativas();
 
     const started = await subirServidor();
+    void aquecerVisitorData();
     appServer = started.server;
     // A origem fica guardada para o IPC conferir quem chamou.
     appOrigin = started.origin;
