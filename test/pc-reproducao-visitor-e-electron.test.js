@@ -1104,3 +1104,112 @@ test("searchYouTubeMusic colhe responseContext.visitorData curto (~44 chars) e s
     limparVisitorData();
   }
 });
+
+test("serveYouTubeAudio limita Range aberto (bytes=0-) para fallback IOS em 512 KB evitando HTTP 403 e honra ?renovar=1", async () => {
+  const originalFetch = globalThis.fetch;
+  limparVisitorData();
+  const expireFuturo = Math.floor(Date.now() / 1000) + 7200;
+  const totalBytes = 2_222_472;
+  const rangesEnviados = [];
+  let playerCalls = 0;
+
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.hostname === "127.0.0.1") return originalFetch(input, init);
+    if (url.hostname === "music.youtube.com" && url.pathname === "/") {
+      return new Response('{"visitorData":"CgtIOSRangeCapTest123456=="}', { status: 200 });
+    }
+    if (url.pathname.includes("/youtubei/v1/player")) {
+      const body = JSON.parse(String(init.body ?? "{}"));
+      const cn = body?.context?.client?.clientName;
+      playerCalls += 1;
+      // Nas primeiras chamadas (sem renovar=1), VISIONOS devolve UNPLAYABLE para exercitar o fallback IOS;
+      // apos renovar=1 (playerCalls >= 3), VISIONOS volta OK.
+      if (cn === "VISIONOS" && playerCalls <= 2) {
+        return Response.json({ playabilityStatus: { status: "UNPLAYABLE" } });
+      }
+      if (cn === "IOS") {
+        return Response.json({
+          playabilityStatus: { status: "OK" },
+          videoDetails: { title: "Da Onde Eu Venho", author: "Filipe Ret", lengthSeconds: "137" },
+          streamingData: {
+            adaptiveFormats: [{
+              itag: 140,
+              mimeType: "audio/mp4",
+              bitrate: 128000,
+              contentLength: String(totalBytes),
+              url: `https://audio.fixture.test/ios?expire=${expireFuturo}&clen=${totalBytes}`,
+            }],
+          },
+        });
+      }
+      return Response.json({
+        playabilityStatus: { status: "OK" },
+        videoDetails: { title: "Da Onde Eu Venho", author: "Filipe Ret", lengthSeconds: "137" },
+        streamingData: {
+          adaptiveFormats: [{
+            itag: 251,
+            mimeType: "audio/webm",
+            bitrate: 148000,
+            contentLength: "16",
+            url: `https://audio.fixture.test/visionos?expire=${expireFuturo}&clen=16`,
+          }],
+        },
+      });
+    }
+    if (url.hostname === "audio.fixture.test") {
+      const hdrRange = String(init?.headers?.Range ?? init?.headers?.range ?? "");
+      rangesEnviados.push({ path: url.pathname, range: hdrRange });
+      if (url.pathname === "/ios") {
+        // Simula comportamento real medido no googlevideo IOS: > 1 MiB devolve 403, <= 512 KB devolve 206
+        const m = /^bytes=(\d+)-(\d+)$/.exec(hdrRange);
+        const tam = m ? (Number(m[2]) - Number(m[1]) + 1) : totalBytes;
+        if (tam > 1_048_576) return new Response("Forbidden >1MiB IOS", { status: 403 });
+        return new Response(Buffer.alloc(tam, 0x41), {
+          status: 206,
+          headers: {
+            "content-type": "audio/mp4",
+            "content-range": `bytes ${m[1]}-${m[2]}/${totalBytes}`,
+            "content-length": String(tam),
+          },
+        });
+      }
+      return new Response("0123456789abcdef", {
+        status: 206,
+        headers: {
+          "content-type": "audio/webm",
+          "content-range": "bytes 0-15/16",
+          "content-length": "16",
+        },
+      });
+    }
+    throw new Error(`Unexpected fixture URL: ${url.href}`);
+  };
+
+  const server = createRoquetifyServer();
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    // 1. Range aberto `bytes=0-` em fallback IOS precisa fechar em 512 KB (0-524287), devolvendo 206 em vez de 403
+    const resIos = await originalFetch(`${origin}/api/ytmusic-stream?videoId=SYj3rhFex48`, {
+      headers: { Range: "bytes=0-" },
+    });
+    assert.equal(resIos.status, 206);
+    const bufIos = Buffer.from(await resIos.arrayBuffer());
+    assert.equal(bufIos.length, 524288);
+    assert.deepEqual(rangesEnviados[0], { path: "/ios", range: "bytes=0-524287" });
+
+    // 2. ?renovar=1 descarta o cache IOS e resolve novamente em VISIONOS com Range completo (0-15)
+    const resRenovado = await originalFetch(`${origin}/api/ytmusic-stream?videoId=SYj3rhFex48&renovar=1`, {
+      headers: { Range: "bytes=0-" },
+    });
+    assert.equal(resRenovado.status, 206);
+    assert.equal(await resRenovado.text(), "0123456789abcdef");
+    assert.deepEqual(rangesEnviados[1], { path: "/visionos", range: "bytes=0-15" });
+  } finally {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    globalThis.fetch = originalFetch;
+    limparVisitorData();
+  }
+});

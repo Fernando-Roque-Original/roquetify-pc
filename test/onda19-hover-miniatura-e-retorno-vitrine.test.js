@@ -1123,6 +1123,77 @@ test("Onda 19 PC Playback Fallback — playTrack distingue AbortError, NotSuppor
     !historicoStatus.some((s) => s.includes("A reprodução foi bloqueada")),
     "NetworkError pós-resolve nunca deve exibir 'A reprodução foi bloqueada'"
   );
+
+  // Caso 8 (v5.2.7 "Da Onde Eu Venho"): faixa salva no histórico com único videoId oficial (SYj3rhFex48) falha 1x no stream,
+  // /api/music-candidates só devolve o mesmo videoId -> renova com &renovar=1 e toca sem exibir erro; se &renovar=1 também falhar, para após 1 tentativa.
+  historicoStatus.length = 0;
+  notificacoes.length = 0;
+  resolveCalls = 0;
+  audioMock.error = null;
+  sourceAlternativeMock.hidden = true;
+  resolveImpl = async () => ({
+    id: "youtube:SYj3rhFex48",
+    videoId: "SYj3rhFex48",
+    streamUrl: "ytmusic:SYj3rhFex48",
+    playbackType: "audio",
+    source: "youtube-direct",
+    playbackSource: "youtube-music",
+    playbackScope: "full",
+    durationSeconds: 137,
+  });
+  fetchCandidatesImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      items: [{ videoId: "SYj3rhFex48", name: "Da Onde Eu Venho", creator: "Filipe Ret", durationSeconds: 137 }],
+    }),
+  });
+  const srcsTentados = [];
+  playImpl = async (src) => {
+    srcsTentados.push(String(src));
+    if (!String(src).includes("renovar=1")) {
+      const err = new Error("502 stale edge URL");
+      err.name = "NotSupportedError";
+      throw err;
+    }
+  };
+  await ctx.playTrack({
+    id: "spotify:5na9M4vuGBFxIAQdD3Hg9s",
+    name: "Da Onde Eu Venho",
+    creator: "Filipe Ret",
+    source: "youtube-direct",
+    playbackType: "audio",
+    streamUrl: "ytmusic:SYj3rhFex48",
+    videoId: "SYj3rhFex48",
+    durationSeconds: 137,
+  });
+  assert.equal(resolveCalls, 1);
+  assert.equal(srcsTentados.length, 2, "deve tentar stream original e renovar com &renovar=1 quando não há segundo videoId");
+  assert.match(srcsTentados[1], /\/api\/ytmusic-stream\?videoId=SYj3rhFex48&renovar=1/);
+  assert.equal(sourceStatusMock.textContent, "Reproduzindo Da Onde Eu Venho.");
+  assert.equal(notificacoes.filter((n) => n.erro).length, 0, "recuperação via &renovar=1 não deve exibir toast de erro");
+
+  // E se o próprio &renovar=1 também falhar, encerra sem loop infinito
+  resolveCalls = 0;
+  notificacoes.length = 0;
+  sourceAlternativeMock.hidden = true;
+  playImpl = async () => {
+    const err = new Error("502 persistente");
+    err.name = "NotSupportedError";
+    throw err;
+  };
+  await ctx.playTrack({
+    id: "spotify:5na9M4vuGBFxIAQdD3Hg9s",
+    name: "Da Onde Eu Venho",
+    creator: "Filipe Ret",
+    source: "youtube-direct",
+    playbackType: "audio",
+    streamUrl: "ytmusic:SYj3rhFex48",
+    videoId: "SYj3rhFex48",
+    durationSeconds: 137,
+  });
+  assert.equal(resolveCalls, 1, "dupla falha com mesmo videoId encerra após 1 tentativa sem loop");
+  assert.equal(sourceStatusMock.textContent, "A fonte de áudio desta faixa falhou. Tente outra gravação.");
+  assert.equal(sourceAlternativeMock.hidden, false);
 });
 
 test("Onda 19 Topbar .source-status — largura desktop 280px/360px sem truncar 'A reprodução foi bloq' e MutationObserver sincronizando title", async () => {
