@@ -11,8 +11,10 @@ import {
   idadeDoVisitorData,
   limparVisitorData,
   pegarVisitorData,
+  resgatarPorConexaoNova,
   resolveYouTubeAudio,
   searchYouTubeMusic,
+  validarEntregaCompletaVisionos,
 } from "../src/youtube-music.mjs";
 import { compararVersoes, extrairMarcadorDeSequencia } from "../src/marcadores-de-versao.mjs";
 import { chooseYouTubeMatch, rankYouTubeMatches } from "../src/providers.js";
@@ -1212,4 +1214,100 @@ test("serveYouTubeAudio limita Range aberto (bytes=0-) para fallback IOS em 512 
     globalThis.fetch = originalFetch;
     limparVisitorData();
   }
+});
+
+test("resgatarPorConexaoNova tenta music.youtube.com e cai para www.youtube.com respeitando AbortSignal", async () => {
+  const hostsChamados = [];
+  const fakeOk = {
+    playabilityStatus: { status: "OK" },
+    streamingData: {
+      adaptiveFormats: [{ itag: 251, mimeType: "audio/webm", url: "https://audio.fixture.test/ok?clen=16" }],
+    },
+  };
+  const payload = await resgatarPorConexaoNova(
+    { "content-type": "application/json" },
+    JSON.stringify({ videoId: "SYj3rhFex48" }),
+    undefined,
+    3000,
+    async (host) => {
+      hostsChamados.push(host);
+      if (host === "music.youtube.com") {
+        return { playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in to confirm you're not a bot" } };
+      }
+      return fakeOk;
+    }
+  );
+  assert.deepEqual(hostsChamados, ["music.youtube.com", "www.youtube.com"]);
+  assert.deepEqual(payload, fakeOk);
+
+  const hostsEmErro = [];
+  const payloadPosErro = await resgatarPorConexaoNova(
+    { "content-type": "application/json" },
+    "{}",
+    undefined,
+    3000,
+    async (host) => {
+      hostsEmErro.push(host);
+      if (host === "music.youtube.com") throw new Error("socket hang up");
+      return fakeOk;
+    }
+  );
+  assert.deepEqual(hostsEmErro, ["music.youtube.com", "www.youtube.com"]);
+  assert.deepEqual(payloadPosErro, fakeOk);
+
+  const ac = new AbortController();
+  ac.abort();
+  let chamouAbortado = false;
+  const abortado = await resgatarPorConexaoNova(
+    { "content-type": "application/json" },
+    "{}",
+    ac.signal,
+    3000,
+    async () => {
+      chamouAbortado = true;
+      return fakeOk;
+    }
+  );
+  assert.equal(abortado, null);
+  assert.equal(chamouAbortado, false);
+});
+
+test("validarEntregaCompletaVisionos sonda Range completo (>1 MiB), rejeita 401/403/410 e cancela stream em 206", async () => {
+  const ranges = [];
+  let cancelou403 = false;
+  let cancelou206 = false;
+
+  const negado = await validarEntregaCompletaVisionos(
+    "https://audio.fixture.test/track?clen=2423688",
+    2423688,
+    "Safari/26.0",
+    undefined,
+    async (_url, init) => {
+      ranges.push(init?.headers?.Range);
+      return {
+        status: 403,
+        body: { cancel: async () => { cancelou403 = true; } },
+      };
+    }
+  );
+  assert.equal(negado, false);
+  assert.equal(cancelou403, true);
+  assert.equal(ranges[0], "bytes=0-2423687");
+
+  const aceito = await validarEntregaCompletaVisionos(
+    "https://audio.fixture.test/track?clen=2423688",
+    2423688,
+    "Safari/26.0",
+    undefined,
+    async (_url, init) => {
+      ranges.push(init?.headers?.Range);
+      return {
+        status: 206,
+        body: { cancel: async () => { cancelou206 = true; } },
+      };
+    }
+  );
+  assert.equal(aceito, true);
+  assert.equal(cancelou206, true);
+  assert.equal(ranges[1], "bytes=0-2423687");
 });
